@@ -37,19 +37,21 @@ The three documents in this repository are the source for the research. Change t
 
 ```
 README.md
+LICENSE               GPL version 3, for the code
+LICENSE-CC-BY-SA-4.0  CC BY-SA 4.0, for the research
 research-proposal.md
 research-plan.md
 implementation-plan.md
-figures/            diagrams used by the documents
-android/            the research software
-  app/              Android app
-  core/             processing core, pure Kotlin
-  cli/              command-line tool for the computer
-prechecks/          browser prototype behind the preliminary results
-  public/           the test pages
-  reports/          measurements saved from the phone
-  tools/            offline analysis script
-  serve.mjs         local development server
+figures/              diagrams used by the documents
+android/              the research software
+  app/                Android app
+  core/               processing core, pure Kotlin
+  cli/                command-line tool for the computer
+prechecks/            browser prototype behind the preliminary results
+  public/             the test pages
+  reports/            measurements saved from the phone
+  tools/              offline analysis script
+  serve.mjs           local development server
 ```
 
 ## Preliminary results
@@ -114,4 +116,15 @@ adb logcat -d -s Surround
 
 ## Licence
 
-No licence has been chosen yet for the code or for the data.
+Two licences apply, according to the kind of content.
+
+| Content | Licence | Full text |
+| --- | --- | --- |
+| **Code:** everything in `android/`, and the pages, scripts and server in `prechecks/` | GNU General Public License, version 3 (`GPL-3.0-only`) | [LICENSE](LICENSE) |
+| **Research:** the documents in the repository root, the figures in `figures/`, and the measurement reports in `prechecks/reports/` | Creative Commons Attribution-ShareAlike 4.0 International (`CC-BY-SA-4.0`) | [LICENSE-CC-BY-SA-4.0](LICENSE-CC-BY-SA-4.0) |
+
+Copyright © 2026 Ziv Perry.
+
+- **Code.** It is free software: you can redistribute it and modify it under the terms of the GNU General Public License as published by the Free Software Foundation, version 3. It is distributed in the hope that it will be useful, but without any warranty; without even the implied warranty of merchantability or fitness for a particular purpose.
+- **Research.** You may share and adapt the material, also commercially, if you give credit, link to the licence, say what you changed, and release your adaptation under the same licence.
+- **Third-party files.** The Gradle wrapper (`android/gradlew`, `android/gradlew.bat` and `android/gradle/wrapper/`) comes from the Gradle project and stays under the Apache License 2.0.

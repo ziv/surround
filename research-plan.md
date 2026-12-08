@@ -1,6 +1,6 @@
 # Research Plan: Smartphone Sonar as a Secondary Travel Aid
 
-Dec 8, 2026 · Ziv
+Dec 8, 2026 · Ziv · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 
 This plan turns the research questions of the [research proposal](research-proposal.md) into experiments that can be run in and around a home, with one phone and inexpensive equipment.
 

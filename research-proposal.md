@@ -1,6 +1,6 @@
 # Research Proposal: A Sonar-Based Secondary Travel Aid for People with Visual Impairment on an Unmodified Smartphone
 
-Dec 8, 2026 · Ziv
+Dec 8, 2026 · Ziv · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 
 ## Summary
 
@@ -305,9 +305,10 @@ The research produces four things, in this order: a research plan, an Android ap
 
 Candidate arXiv categories are eess.AS (audio and speech processing), eess.SP (signal processing), cs.SD (sound) and cs.HC (human-computer interaction). The primary category follows the leading result: signal processing if the sensing limits lead, human-computer interaction if the feedback design and the human response lead.
 
+The code is released under the GNU General Public License, version 3. The documents, the figures and the data are released under Creative Commons Attribution-ShareAlike 4.0.
+
 Open questions for the authors:
 
-- Which licences to use for the code and for the data.
 - Whether a first-time submitter among the authors needs an arXiv endorsement in the chosen category.
 - Whether to seek an orientation and mobility professional or an organisation of blind people as an advisor before the paper is written, not after.
 
