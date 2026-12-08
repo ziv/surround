@@ -1,0 +1,257 @@
+# Implementation Plan: Measurement Infrastructure and Band Probe
+
+Dec 8, 2026 · Ziv
+
+This plan turns software work items 1–6 of the [research plan](research-plan.md) into six milestones, each with a check that proves it works. Together they deliver Gate G0 and every tool that Phase 1 needs. The detector, the floor tracker, the haptics and the aid itself (work items 7–11) are planned after Gate G1, because the chosen band and signal decide their design.
+
+## Starting point
+
+The Android project exists in `android/` and holds no research code yet.
+
+| Property | Value |
+| --- | --- |
+| Template | Empty Activity, Jetpack Compose, one module `:app` |
+| Package and application ID | `com.zivperry.surround` |
+| SDK levels | minimum 35 (Android 15), compile and target 37 |
+| Build | Gradle 9.6.0, Android Gradle plugin 9.5.3, Kotlin 2.2.10, Kotlin DSL |
+| Verified | The debug build and the template's unit test pass from the command line |
+| Prototype to port | `prechecks/public/fft.js`, `core.js` and `cane-detect.js` |
+
+Minimum SDK 35 matches the Galaxy S21 under test. Phones borrowed for E1.7 and E4.7 must run Android 15 or later, or the minimum is lowered then.
+
+## Decisions
+
+Each decision below is the default this plan builds on. The ones marked "verify" depend on how the phone behaves and are tested in the milestone named.
+
+| Topic | Decision | Reason |
+| --- | --- | --- |
+| Modules | `:app` (Android), `:core` (pure Kotlin on the JVM), `:cli` (command-line tool) | The research plan requires one processing core that runs on the phone and on the computer |
+| Audio API | `AudioTrack` and `AudioRecord` in Kotlin, behind one `AudioEngine` interface | Full control of source, rate, device and effects without native code. AAudio through the NDK is the fallback if dropouts cannot be removed (verify in M2) |
+| Playback mode | A static, looped `AudioTrack` buffer for periodic signals | The system repeats the buffer itself, so the ping period is exact to the sample and the app cannot cause an underrun. Streaming mode is the fallback for long one-shot signals (verify in M2) |
+| Time reference | The direct loudspeaker-to-microphone path, as in the prototype | Range is measured from the direct arrival inside the same recording, so the unknown start offset between playback and capture does not matter |
+| Sample format | 32-bit float capture where the phone grants it, 16-bit otherwise; stored as captured | No level is lost and nothing is converted before storage |
+| Recording format | One folder per recording: two WAV files, one CSV, one JSON | Open formats that any tool reads, which the public data set needs |
+| Transfer | The command-line tool pulls recordings over USB with `adb`; the app can also share a recording as a zip | USB is fastest at the desk; sharing works outdoors without a computer |
+| User interface | Jetpack Compose, English, portrait only | Matches the documents and the open-source audience. Portrait lock keeps the loudspeaker channels fixed |
+| Plots | The command-line tool writes CSV tables and SVG plots with its own small plot writer | No plotting dependency, and the same command gives the same picture on any computer |
+| Raw data | Recordings live in `data/`, outside git; the regression manifest is tracked | A 60-second recording is about 12 MB. Publication of the data set is decided with the paper |
+| Rust | Not used in these milestones | Nothing here approaches the ping period in processing time. The boundary for a later move is defined below |
+
+One change from the order in the research plan: the offline toolbox (item 5) is built before the band probe (item 4). Gate G0 needs the toolbox, and the band probe's analysis runs in it.
+
+## Architecture
+
+The app records and the core computes. Nothing in `:core` imports an Android class, and nothing in `:app` implements signal processing.
+
+```
+android/
+  app/     Android app: audio engine, sensors, storage, screens
+  core/    signals, FFT, matched filter, echo profile, recording format, analyses
+  cli/     command-line tool: pull, inspect, analyse, plot, regress
+data/      recordings and reports (not in git), regression manifest (in git)
+```
+
+| Module | Holds | Depends on |
+| --- | --- | --- |
+| `:core` | Signal generators, FFT, matched filter, aligned echo profile, the prototype's range estimator, recording reader and writer, Phase 1 analyses | Kotlin standard library only |
+| `:app` | `AudioEngine`, motion capture, the recorder, band-probe and trial screens, export | `:core`, Android SDK, Compose |
+| `:cli` | Commands, tables, SVG plots, `adb` wrapper | `:core` |
+
+The interfaces that matter are small:
+
+```kotlin
+// :core
+data class SignalSpec(kind, f0Hz, f1Hz, durationS, periodSamples, amplitudeDbfs, repeats)
+fun render(spec: SignalSpec, sampleRate: Int): FloatArray          // the exact samples to play
+class EchoProfiler(spec, sampleRate) { fun push(period: FloatArray): EchoProfile? }
+class Recording(dir) { val meta; val rx; val tx; val motion }      // reads and writes the folder
+
+// :app
+interface AudioEngine {
+    fun start(request: AudioRequest, onBlock: (FloatArray) -> Unit): AudioGrant   // what the phone really gave
+    fun stop(): IntegrityReport
+}
+```
+
+The Rust boundary, if it is ever needed, is `EchoProfiler` and the detectors behind it: arrays of samples in, arrays of numbers out, no objects crossing.
+
+### Audio engine
+
+The engine's job is to play exactly the samples it was given, capture exactly what the microphone produced, and prove that no sample was lost.
+
+- **Request and grant.** Every setting is requested explicitly: sample rate, audio source, encoding, channel layout, output device and channel. What the phone actually granted is read back and stored, because Android may silently substitute.
+- **Sources.** Capture can use the unprocessed, voice-recognition, camcorder, microphone and default sources. The platform echo canceller, noise suppressor and gain control are switched off for the session, and their reported state is stored.
+- **Loudspeaker choice.** The output device is chosen with a preferred device; the top or bottom loudspeaker is then the left or right channel of a stereo buffer. Which channel is which is found by test and stored per phone model. On the Galaxy S21 in portrait the right channel is the bottom loudspeaker.
+- **Level.** The media volume is set to a fixed index by the app, and the level is varied through the sample amplitude in dBFS. Both are stored.
+- **Capture thread.** One dedicated thread at audio priority reads fixed blocks into preallocated buffers and allocates nothing while recording.
+- **Integrity.** Five measures are kept: playback underruns reported by the system, clipped input samples, blocks dropped because processing was slow, blocks the system silenced, and shifts of the direct path. The direct arrival must sit at the same sample index in every ping period, so a single lost or inserted sample in either direction shows as a shift. A recording with any shift, dropped block or silenced block is marked void.
+- **Clock.** Audio frame positions are tied to the boot-time clock through the system's audio timestamps, and motion samples carry timestamps on the same clock (verify in M3 with a tap that both the microphone and the accelerometer register).
+
+### Processing core
+
+The core starts as a direct port of the prototype, so the first native results can be compared with the browser results.
+
+| Prototype | Core | Change |
+| --- | --- | --- |
+| `fft.js` | `Fft` | None |
+| `core.js`: `makeChirp` | `Signals` | Adds exponential sine sweep, tone and silence; band, duration and period become parameters |
+| `core.js`: `matchedFilter`, `alignedProfile` | `EchoProfiler` | Same mathematics: circular matched filter over one period, aligned to the direct path and divided by it |
+| `cane-detect.js` | `PrototypeRange` | Ported unchanged and frozen. It is the reference for Gate G0, not the research detector |
+
+The research plan asks that phone and computer give identical output. Addition, multiplication and square root are exact on both, but sine, cosine and logarithm may differ in the last bit between the Android runtime and a desktop JVM. The target is bit-identical output, using the strict mathematics functions; the pass criterion is distances equal within 0.1 mm and levels within 0.01 dB (verify in M4).
+
+## Recording format
+
+A recording is a folder named by its start time and experiment, for example `2026-12-14T10-32-05Z_E1.2`.
+
+| File | Content |
+| --- | --- |
+| `rx.wav` | Raw microphone samples for the whole recording, at the granted rate, encoding and channel count |
+| `tx.wav` | The exact samples given to the loudspeaker: one loop for a looped signal, the whole buffer for a one-shot signal |
+| `motion.csv` | One row per sensor event: boot-time timestamp in nanoseconds, sensor name, values. Accelerometer, gyroscope and game rotation vector at the highest rate the phone gives |
+| `meta.json` | Everything else, described below |
+
+`meta.json` carries a schema version and these groups:
+
+- **Experiment.** Experiment ID, site, target, true distance and how it was measured, tilt, grip, temperature, development or held-out set, free-text note.
+- **Signal.** Kind, band, duration, window, period in samples, amplitude, number of repeats.
+- **Output.** Requested and granted sample rate, device, channel, playback mode, media volume index.
+- **Input.** Audio source, requested and granted rate, encoding, channel layout, the active microphones as the phone reports them, and the state of the three platform effects.
+- **Device and app.** Maker, model, Android version, app version and git commit.
+- **Integrity.** Frames recorded and expected, underruns, direct-path shifts, clipped samples, input peak, and the void flag.
+- **Timing.** Pairs of audio frame position and boot-time clock, taken during the recording.
+- **Privacy filter.** Whether the 6 kHz high-pass was applied before storage. The recorder applies it to every recording marked as walking or outdoor, as the research plan requires.
+
+Ground truth is entered in the metadata form before the recording starts, and the form cannot be edited after the first ping.
+
+## Milestones
+
+Each milestone ends with a check on the computer that runs by one command, and a check on the phone. With the phone connected over USB, installing, launching, reading logs and pulling recordings are scripted; placing the phone and measuring the true distance are manual.
+
+| Milestone | Delivers | Research plan item | Done when |
+| --- | --- | --- | --- |
+| M1 | Three modules and the ported core | 1 | Core tests pass on the computer; the app still builds and starts |
+| M2 | Audio engine and a diagnostic screen | 2 | 60 seconds of pings on the phone with zero underruns and zero direct-path shifts |
+| M3 | Recorder: signal, metadata, motion, storage, export | 3 | A 60-second recording reaches the computer intact and passes `inspect` |
+| M4 | Offline toolbox and regression set | 5 | Gate G0: the wall calibration is reproduced within 2 cm, and phone and computer agree |
+| M5 | Band probe and trial screens | 4 | E1.0–E1.6 can each be run and analysed; one report per phone |
+| M6 | Signal options | 6 | Chirp pairs, ramps and randomised timing pass their synthetic tests and one recording each |
+
+### M1: Skeleton and core
+
+- Add `:core` and `:cli` to the Gradle build, with `:app` depending on `:core`.
+- Port `Fft`, `Signals`, `EchoProfiler` and `PrototypeRange`.
+- **Tests on the computer.** FFT against a direct transform; a chirp's matched-filter peak has the expected width for its bandwidth; a synthetic recording with a direct path and an echo at a known delay returns that range within 2 mm; the profile at index 0 is exactly 1.
+- **Check.** `./gradlew check` passes and `./gradlew :cli:run --args="selftest"` prints a pass table.
+
+### M2: Audio engine
+
+- Implement `AudioEngine` with request, grant and the three integrity counters.
+- Add a diagnostic screen: start and stop, granted settings, live direct-path level, input peak, the counters.
+- **Checks on the phone.** The 10–18 kHz prototype chirp runs for 60 seconds with zero underruns and zero shifts. The same run repeats with the screen dimmed and with another app playing sound, to learn what breaks it. The loudspeaker channels are identified by covering each loudspeaker in turn.
+- **Decisions closed here.** Static loop or streaming; whether AAudio is needed; whether float capture is granted; which audio source the diagnostic screen defaults to.
+
+#### Outcome on the Galaxy S21
+
+Milestone M2 was checked on 8 December 2026 on a Samsung Galaxy S21 (SM-G991B, Android 15), at rest and connected by USB, with the media volume at index 10 of 15. Every run was started from the computer and read from the log. Levels of the direct path are relative to the signal sent.
+
+| Check | Result |
+| --- | --- |
+| 60 seconds, static loop (three runs) | Clean. 703 profiles each, no shift, no underrun, no dropped block, no clipped sample |
+| 60 seconds, streaming (two runs) | Clean, the same counts |
+| Low-latency playback, 20 seconds, static loop and streaming | Clean. The direct path is 4 dB lower than in normal playback: −39.0 against −34.9 dB, alternated twice |
+| Position of the direct path within a run | Constant to ±0.02 sample while nothing near the phone moves. Steps of up to 0.6 sample come together with a level change and show no trend, so playback and capture share one clock. Both rates measure 48 000.0 ± 0.2 Hz from the system's audio timestamps |
+| Start of playback | The first second is up to 2 dB low and half a sample off. The diagnostic leaves the first 12 pings out of its level and drift statistics |
+| Loudspeaker channels | Right −35.1 dB, left −63.5 dB, both −35.0 dB. The right channel is 28 dB stronger at the microphone, which agrees with the prototype's use of the right channel for the bottom loudspeaker. Not yet confirmed by covering a loudspeaker |
+| Capture sources, direct-path level and input peak | Unprocessed −35.2 dB and −34 dBFS; voice recognition −8.9 and −8.0; camcorder −4.6 and −3.3; microphone −5.0 and −3.4; default −5.3 and −3.9 |
+| Float capture | Granted for every source. 16-bit capture gives the same level and the same noise |
+| Platform effects | Echo canceller and noise suppressor exist and report off. Automatic gain control does not exist as a controllable effect |
+| Declared capabilities | Unprocessed source: declared unsupported, yet granted and 26 dB below voice recognition. Near-ultrasound microphone and loudspeaker: declared supported. Native output 48 000 Hz, 192 frames per buffer |
+| Media volume | Index 5: −46.3 dB. Index 10: −35.4 dB. Index 15: −27.2 dB, input peak −25 dBFS, no clipping |
+| Volume keys pressed during a run | Two presses change the level by 2.5 dB. No sample is lost, so the integrity counters do not notice |
+| Screen switched off during a run (two runs) | About five seconds later Android replaces the microphone signal with zeros. The stream keeps running. The engine counts the silenced blocks and the run is marked not clean |
+| Another app playing sound | Not tested. The phone's ring and notification sounds were muted, so nothing could be triggered from the computer |
+| Emulator | Runs, and is correctly marked not clean: it has no acoustic path from loudspeaker to microphone. It is of no use for audio checks |
+
+Decisions closed:
+
+- **Playback mode.** The static loop stays the default for periodic signals. Streaming is verified too, and serves signals that do not fit one loop.
+- **AAudio.** Not needed. `AudioTrack` and `AudioRecord` lose no sample in either mode.
+- **Capture format.** Float, which the phone grants.
+- **Default source.** Unprocessed. It leaves 34 dB of headroom at volume index 10 and 25 dB at the maximum. The other four sources add 26 to 30 dB of gain, which leaves 3 to 8 dB at index 10 and none at the maximum.
+- **Integrity measures.** The engine keeps five, not three: underruns, clipped samples, blocks dropped by slow processing, blocks silenced by the system, and shifts of the direct path with its sub-sample drift.
+
+Carried to later milestones:
+
+- **M3.** The recorder stores the media volume at the start and at the end, and marks a recording void if it changed. It discards the first second. It keeps the screen on. A foreground service of the microphone type is needed before any session in which the screen may turn off.
+- **M5.** Normal and low-latency playback differ by 4 dB, so one of the two paths processes the signal; E1.1 compares their responses, and normal playback stays the default until then. The phone names one active microphone without a position, and none for the camcorder source, so E1.0 must identify the microphones by experiment. Whether the gain of the four processed sources varies with level is part of E1.4.
+- **Manual checks still open.** Cover each loudspeaker in turn; play sound from another app during a run.
+
+A scripted run needs no touch on the phone. Its result is one line in the log, tagged `Surround` and starting with `diag done`:
+
+```bash
+adb shell am start -S -n com.zivperry.surround/.MainActivity --es run diag --ei seconds 60
+```
+
+Optional extras are `channel` (left, right, both), `source` (unprocessed, voice, camcorder, mic, default), `playback` (static, stream), `lowLatency`, `float` and `volume`.
+
+### M3: Recorder
+
+- Signal form (kind, band, duration, period, amplitude, loudspeaker, source, rate), metadata form with ground truth, motion capture, the recording writer, a list of recordings, share as zip.
+- `surround pull` copies new recordings to `data/recordings/` and verifies sizes; `surround inspect` prints the metadata, the integrity counters and a per-period table of the direct-path index.
+- **Checks.** A 60-second recording reaches the computer intact and is not void. The tap test shows the offset between the audio clock and the sensor clock. A walking-mode recording contains no energy below 6 kHz.
+
+### M4: Offline toolbox and Gate G0
+
+- Commands: `profile` (echo level against range, table and plot), `range` (distance against ground truth for a list of recordings), `regress` (pass/fail table over the regression manifest).
+- The app stores the profile and the range it computed itself in the recording; `range` recomputes them on the computer and reports the difference.
+- **Gate G0.** The wall is recorded again at the distances of the browser calibration, 0.1–0.9 m, with the same signal. The errors are within 2 cm, and the phone and the computer give the same distances.
+- The G0 recordings become the first entries of the regression set.
+
+### M5: Band probe
+
+- **E1.0.** A capability record: declared sample rates, the near-ultrasound and unprocessed-source flags, output devices, and the microphone list with positions.
+- **E1.1 and E1.4.** Exponential sine sweep 1–24 kHz at three levels, per loudspeaker, microphone and audio source. `response` deconvolves the sweep and reports the magnitude response of the direct path, harmonic distortion against level, and the −10 and −20 dB frequencies.
+- **E1.2.** Chirps in 2 kHz sub-bands from 8 to 24 kHz, 64 pings each. `snr` reports echo level, noise level and their ratio per sub-band.
+- **E1.3.** Playback and capture requested at 48, 96 and 192 kHz with tones at 30 and 40 kHz and a 20–45 kHz sweep. `spectrum` shows what was captured above 24 kHz, and the grant shows what the phone really opened.
+- **E1.5.** A trial screen that plays the candidate band or silence in random order, 20 trials per listener, and logs the answers. This screen is an addition to item 4 of the research plan, which lists only E1.0–E1.4.
+- **E1.6.** A continuous-playback mode at the operating level, for measurement with the calibrated microphone.
+- `band-report` collects all of the above into one report folder per phone.
+
+### M6: Signal options
+
+- Upward and downward chirp pairs, amplitude ramps at the chirp edges, and randomised ping timing, all as fields of `SignalSpec`.
+- `EchoProfiler` handles a pair as two profiles with opposite range bias, which E2.5 needs.
+- **Checks.** A synthetic moving reflector gives opposite range offsets for the two chirp directions, and their mean is unbiased. A second synthetic sonar with different random timing does not produce a stable false echo.
+
+## Verify on the device
+
+These assumptions were reasonable but untested on the Galaxy S21 when the plan was written. Each one has a fallback, and none is trusted until its milestone has checked it. The last column is filled in as the checks are made.
+
+| Assumption | Checked in | If it fails | Outcome on the Galaxy S21 |
+| --- | --- | --- | --- |
+| A static looped buffer repeats exactly, with no gap at the loop point | M2 | Streaming mode with a dedicated writer thread | Holds: no shift in three 60-second runs |
+| `AudioTrack` and `AudioRecord` run 60 seconds without losing a sample | M2 | AAudio through the NDK, behind the same interface | Holds, in static and in streaming mode, while the screen is on |
+| The unprocessed source and float capture are granted | M2 | Voice-recognition source and 16-bit capture, recorded as such | Holds: both are granted |
+| Left and right channels map to fixed loudspeakers in portrait | M2 | Store the mapping per orientation, or play on both | Holds by level: right is the bottom loudspeaker. The covering test is still open |
+| System sound effects such as Dolby Atmos do not alter the signal when switched off in Settings | M2, E1.4 | Document the required settings; compare on and off | Open. The effects were off in every run; normal and low-latency playback differ by 4 dB, which E1.1 examines |
+| Audio and sensor timestamps share one clock | M3 | Estimate the offset per recording from the tap at its start | Not yet checked |
+| `adb` can read the app's files folder on Android 15 | M3 | Pull through `run-as`, or use the zip export | Not yet checked |
+| The core gives bit-identical results on the phone and the computer | M4 | Accept the stated tolerances and report them | Holds: the self-test digest is equal on the computer, the emulator and the phone (checked in M1) |
+
+## Environment
+
+The computer needs nothing beyond what Android Studio installed, and the phone needs three settings.
+
+- **Java.** No system Java is installed. Command-line builds use Android Studio's bundled runtime: `export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`. The command-line tool runs through Gradle, so it needs no separate install.
+- **adb.** It is at `~/Library/Android/sdk/platform-tools/adb` and is not on the `PATH`. The command-line tool finds it through `android/local.properties`.
+- **Phone.** Developer options and USB debugging on; Dolby Atmos, the equaliser and Adapt Sound off; Do Not Disturb on during recordings. The screen must stay on while audio runs, which the app arranges itself.
+- **Not needed yet.** The NDK and the Rust Android targets are installed only if the Rust decision is taken.
+
+## After Gate G1
+
+Work items 7–11 get their own plan once the band is chosen. Three things built here are designed with them in mind:
+
+- **The detector is developed offline.** `EchoProfiler` and the regression command already run over stored recordings, which is how items 7 and 8 are meant to be developed.
+- **The engine can run without a screen.** `AudioEngine` has no user-interface dependency, so item 11 can move it into a foreground service unchanged.
+- **Haptics and audio share a clock.** The timing record lets E4.4 measure what the vibration motor adds to the microphone signal.

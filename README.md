@@ -14,19 +14,22 @@ The phone is held like a long cane: the arm extended forward, the phone at about
 
 ## Status
 
-As of December 2026 the proposal and the plan are written, and the research code is not started.
+As of December 2026 the three planning documents are written and milestones M1 and M2 of the implementation plan are done. The app plays and captures sound and proves that no sample was lost, but it does not store recordings yet.
 
-- **Done:** the research proposal, the research plan, and a browser prototype with wall measurements on one phone (in `prechecks/`).
-- **Next:** Phase 0 of the plan, which is the native Android recorder app and the offline analysis toolbox.
+- **Done:** the research proposal, the research plan, the implementation plan, and a browser prototype with wall measurements on one phone (in `prechecks/`).
+- **Done, M1:** the processing core, ported from the prototype and checked against it bit for bit; the command-line tool with a self-test; the app, which runs the same self-test on the phone.
+- **Done, M2:** the audio engine and a diagnostic screen. On the Galaxy S21 the prototype chirp runs for 60 seconds without a lost sample, with the unprocessed source and float capture. The [implementation plan](implementation-plan.md) lists the measurements.
+- **Next:** milestone M3, the recorder.
 
 ## Documents
 
-The two documents in this repository are the source for the research. Change them here.
+The three documents in this repository are the source for the research. Change them here.
 
 | File | Content |
 | --- | --- |
 | [research-proposal.md](research-proposal.md) | Motivation, related work, preliminary results, research questions, approach, safety and ethics, references |
 | [research-plan.md](research-plan.md) | Phases, experiments and decision gates, equipment, test sites, metrics, risks, software work items, paper outline |
+| [implementation-plan.md](implementation-plan.md) | Software design decisions, module layout, recording format, and milestones M1–M6 up to Gate G0 and the band probe |
 
 ![Research roadmap: six phases and four decision gates](figures/research-roadmap.svg)
 
@@ -36,7 +39,12 @@ The two documents in this repository are the source for the research. Change the
 README.md
 research-proposal.md
 research-plan.md
-figures/            diagrams used by the two documents
+implementation-plan.md
+figures/            diagrams used by the documents
+android/            the research software
+  app/              Android app
+  core/             processing core, pure Kotlin
+  cli/              command-line tool for the computer
 prechecks/          browser prototype behind the preliminary results
   public/           the test pages
   reports/          measurements saved from the phone
@@ -79,9 +87,30 @@ node prechecks/serve.mjs
 
 The prototype plays chirps in the audible 10–18 kHz band, which most people under 40 can hear.
 
-## Planned implementation
+## Research software
 
 The research software is a native Android app in Kotlin, chosen for full control of the audio path: sample rate, microphone, audio source and the system's own processing. The matched filter and the detectors live in a processing core with no Android dependencies, so the same code runs in the app and in a command-line tool on the computer. Algorithms that outgrow Kotlin are written in Rust behind the same interface.
+
+The code lives in `android/`. The [implementation plan](implementation-plan.md) gives the design decisions and the order of work.
+
+To build and check it:
+
+```bash
+cd android
+./gradlew check
+./gradlew :cli:run --args="selftest"
+```
+
+- **`check`** runs the tests of the core, including an exact comparison with the browser prototype on the same input.
+- **`selftest`** prints a pass table and a digest. The app shows the same table on the phone, and equal digests mean the phone and the computer computed identical numbers.
+- **Java:** Gradle needs a JDK to start. The runtime bundled with Android Studio works; point `JAVA_HOME` at it.
+
+The app opens on the audio diagnostic. It plays the 10–18 kHz chirp of the prototype, which is audible, and reports whether any sample was lost. With a phone connected over USB the same run starts from the computer:
+
+```bash
+adb shell am start -S -n com.zivperry.surround/.MainActivity --es run diag --ei seconds 60
+adb logcat -d -s Surround
+```
 
 ## Licence
 

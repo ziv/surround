@@ -24,3 +24,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "surround"
 include(":app")
+include(":core")
+include(":cli")
