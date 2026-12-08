@@ -1,0 +1,11 @@
+[req]
+distinguished_name=dn
+x509_extensions=v3
+prompt=no
+[dn]
+CN=surround-dev
+[v3]
+subjectAltName=DNS:localhost,IP:192.168.0.199
+basicConstraints=CA:FALSE
+keyUsage=digitalSignature,keyEncipherment
+extendedKeyUsage=serverAuth

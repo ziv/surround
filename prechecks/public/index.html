@@ -1,0 +1,585 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surround – בדיקת יכולות</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #14171c; --muted: #5d6673; --line: #dfe3e8;
+    --ok: #0f7b4f; --warn: #a15c00; --bad: #b3261e; --accent: #1f5fd1;
+    --c-noise: #8a93a0; --c-l: #1f5fd1; --c-r: #d1561f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101216; --card: #191c22; --ink: #eceef2; --muted: #98a1ae; --line: #2a2f38;
+      --ok: #4ec38f; --warn: #e2a13c; --bad: #f0766d; --accent: #6ea0ff;
+      --c-noise: #77808d; --c-l: #6ea0ff; --c-r: #ff9a66;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 0 0 10px; }
+  p.lead { color: var(--muted); margin: 0 0 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+          padding: 14px 16px; margin: 0 0 14px; }
+  ol { margin: 0; padding-inline-start: 20px; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 12px 18px;
+           background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+  button:disabled { opacity: .5; cursor: default; }
+  #status { min-height: 24px; margin: 12px 0; color: var(--muted); }
+  .row { display: flex; gap: 10px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--line); }
+  .row:first-of-type { border-top: 0; }
+  .dot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); transform: translateY(-1px); }
+  .ok .dot { background: var(--ok); } .warn .dot { background: var(--warn); } .bad .dot { background: var(--bad); }
+  .label { flex: 0 0 42%; }
+  .value { flex: 1; color: var(--muted); direction: ltr; text-align: end; overflow-wrap: anywhere;
+           font-variant-numeric: tabular-nums; }
+  canvas { width: 100%; height: 240px; display: block; }
+  .legend { display: flex; gap: 14px; direction: ltr; font-size: 13px; color: var(--muted); margin-top: 6px; }
+  .legend i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-inline-end: 5px; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  pre { direction: ltr; text-align: left; font: 12px/1.45 ui-monospace, Menlo, Consolas, monospace;
+        max-height: 320px; overflow: auto; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>בדיקת יכולות לסונר</h1>
+  <p class="lead"><a href="sonar.html">מד הדים</a> · <a href="scan.html">סריקת חדר</a> · <a href="cane.html">מקל קול</a> · <a href="cal.html">כיול מרחק</a> · בודק מה הדפדפן והטלפון באמת נותנים לנו: מיקרופון גולמי, טווח התדרים של הרמקול וקצב החיישנים.</p>
+
+  <div class="card">
+    <h2>לפני שמתחילים</h2>
+    <ol>
+      <li>עוצמת מדיה בערך 70%.</li>
+      <li>הטלפון מונח על שולחן, מסך כלפי מעלה, בלי כיסוי על הרמקול.</li>
+      <li>שקט בחדר. יישמעו שני צפצופים עולים, שתי שניות כל אחד.</li>
+    </ol>
+  </div>
+
+  <button id="run">הרץ בדיקה</button>
+  <div id="status" role="status"></div>
+
+  <div class="card" id="summaryCard" hidden>
+    <h2>סיכום</h2>
+    <div id="summary"></div>
+  </div>
+
+  <div class="card" id="chartCard" hidden>
+    <h2>מה המיקרופון קלט מהרמקול</h2>
+    <canvas id="chart" dir="ltr"></canvas>
+    <div class="legend">
+      <span><i style="background:var(--c-l)"></i>out L</span>
+      <span><i style="background:var(--c-r)"></i>out R</span>
+      <span><i style="background:var(--c-noise)"></i>noise</span>
+    </div>
+  </div>
+
+  <div class="card" id="reportCard" hidden>
+    <h2>דוח מלא</h2>
+    <div class="actions">
+      <button id="send" class="secondary">שלח למחשב</button>
+      <button id="copy" class="secondary">העתק</button>
+    </div>
+    <pre id="json"></pre>
+  </div>
+</main>
+
+<script src="fft.js"></script>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const r1 = (x) => (Number.isFinite(x) ? Math.round(x * 10) / 10 : null);
+const errInfo = (e) => ({ name: e?.name ?? 'Error', message: String(e?.message ?? e) });
+const setStatus = (t) => { $('status').textContent = t; };
+
+let report = {};
+let chartData = null;
+
+/* ---------- DSP ---------- */
+
+const FFT_N = 2048;
+const HANN = (() => {
+  const w = new Float64Array(FFT_N);
+  let sum = 0;
+  for (let i = 0; i < FFT_N; i++) { w[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / FFT_N); sum += w[i]; }
+  return { w, norm: (sum / 2) ** 2 }; // a full-scale sine reads as power 1.0 (0 dBFS)
+})();
+
+function framePower(x, start, re, im) {
+  for (let i = 0; i < FFT_N; i++) { re[i] = x[start + i] * HANN.w[i]; im[i] = 0; }
+  fft(re, im);
+  for (let k = 0; k < FFT_N / 2; k++) re[k] = (re[k] * re[k] + im[k] * im[k]) / HANN.norm;
+}
+
+// Mean power per bin, for the noise recording.
+function meanSpectrum(x) {
+  const out = new Float64Array(FFT_N / 2), re = new Float64Array(FFT_N), im = new Float64Array(FFT_N);
+  let frames = 0;
+  for (let s = 0; s + FFT_N <= x.length; s += FFT_N / 2, frames++) {
+    framePower(x, s, re, im);
+    for (let k = 0; k < FFT_N / 2; k++) out[k] += re[k];
+  }
+  for (let k = 0; k < out.length; k++) out[k] /= Math.max(1, frames);
+  return out;
+}
+
+// Matched filter: where in x does ref start, and how strong is it relative to what was sent?
+function findOffset(x, ref) {
+  let n = 1;
+  while (n < x.length + ref.length) n <<= 1;
+  const xr = new Float64Array(n), xi = new Float64Array(n), rr = new Float64Array(n), ri = new Float64Array(n);
+  xr.set(x); rr.set(ref);
+  fft(xr, xi); fft(rr, ri);
+  for (let i = 0; i < n; i++) {
+    const a = xr[i], b = xi[i], c = rr[i], d = ri[i];
+    xr[i] = a * c + b * d; xi[i] = -(b * c - a * d); // conj(X * conj(R)), so a forward FFT inverts it
+  }
+  fft(xr, xi);
+  let best = 0, offset = 0;
+  for (let i = 0; i < x.length; i++) { const v = Math.abs(xr[i]); if (v > best) { best = v; offset = i; } }
+  let energy = 0;
+  for (let i = 0; i < ref.length; i++) energy += ref[i] * ref[i];
+  return { offset, gainDb: 20 * Math.log10(best / n / energy + 1e-20) };
+}
+
+// Level of the sweep's fundamental only: each frame looks just at the frequency the sweep is
+// passing through at that moment, so speaker harmonics don't count as high-frequency response.
+// Returns [frequencyHz, signalPower, noisePowerInSameBandwidth] per frame.
+function trackedResponse(x, offset, noiseSpec, sr, sweep) {
+  const binHz = sr / FFT_N, half = Math.ceil(300 / binHz), hop = FFT_N / 4;
+  const k = (sweep.f1 - sweep.f0) / sweep.seconds, end = offset + Math.round(sweep.seconds * sr) - FFT_N;
+  const re = new Float64Array(FFT_N), im = new Float64Array(FFT_N), pts = [];
+  for (let s = offset; s <= end && s + FFT_N <= x.length; s += hop) {
+    const f = sweep.f0 + (k * (s + FFT_N / 2 - offset)) / sr, kc = Math.round(f / binHz);
+    framePower(x, s, re, im);
+    let sig = 0, noi = 0;
+    for (let b = Math.max(1, kc - half); b <= Math.min(FFT_N / 2 - 1, kc + half); b++) { sig += re[b]; noi += noiseSpec[b]; }
+    pts.push([f, sig / 1.5, noi / 1.5]); // 1.5 = Hann noise bandwidth in bins
+  }
+  return pts;
+}
+
+// Average the tracked points into bands. Index i covers [i*width, (i+1)*width) Hz.
+function bandsFromPoints(pts, sr, width = 1000) {
+  const count = Math.floor(sr / 2 / width);
+  const sig = new Array(count).fill(0), noi = new Array(count).fill(0), cnt = new Array(count).fill(0);
+  for (const [f, s, n] of pts) { const b = Math.floor(f / width); if (b < count) { sig[b] += s; noi[b] += n; cnt[b]++; } }
+  const db = (sum, c) => (c ? r1(10 * Math.log10(sum / c + 1e-20)) : null);
+  const bandsDb = sig.map((v, i) => db(v, cnt[i])), noiseDb = noi.map((v, i) => db(v, cnt[i]));
+  return { bandsDb, noiseDb, snrDb: bandsDb.map((v, i) => (v == null ? null : r1(v - noiseDb[i]))) };
+}
+
+function stats(x) {
+  let peak = 0, sq = 0;
+  for (let i = 0; i < x.length; i++) { const a = Math.abs(x[i]); if (a > peak) peak = a; sq += x[i] * x[i]; }
+  return { peak: Math.round(peak * 1000) / 1000, rmsDb: r1(10 * Math.log10(sq / Math.max(1, x.length) + 1e-20)) };
+}
+
+// How different are the two mic channels? lagSamples > 0 means ch1 hears it later than ch0.
+function interChannel(a, b, maxLag = 120) {
+  const n = Math.min(a.length, b.length);
+  const len = Math.min(48000, n - 2 * maxLag - 2);
+  if (len < 4096) return null;
+  const s = ((n - len) / 2) | 0;
+  let saa = 0, sbb = 0, sdd = 0;
+  for (let i = s; i < s + len; i++) { saa += a[i] * a[i]; sbb += b[i] * b[i]; const d = a[i] - b[i]; sdd += d * d; }
+  if (sbb < 1e-12) return { secondChannelSilent: true };
+  let best = -Infinity, bestLag = 0;
+  for (let lag = -maxLag; lag <= maxLag; lag++) {
+    let acc = 0;
+    for (let i = s; i < s + len; i++) acc += a[i] * b[i + lag];
+    if (acc > best) { best = acc; bestLag = lag; }
+  }
+  return {
+    secondChannelSilent: false,
+    diffRatio: Math.round(Math.sqrt(sdd / (saa + 1e-20)) * 1000) / 1000,
+    levelDiffDb: r1(10 * Math.log10((sbb + 1e-20) / (saa + 1e-20))),
+    lagSamples: bestLag,
+    lagCorr: Math.round((best / Math.sqrt(saa * sbb)) * 1000) / 1000,
+  };
+}
+
+function makeSweep(ctx, channel, f0, f1, dur, amp) {
+  const sr = ctx.sampleRate, n = Math.round(dur * sr);
+  const buf = ctx.createBuffer(2, n, sr);
+  const d = buf.getChannelData(channel);
+  const k = (f1 - f0) / dur, fade = Math.round(0.02 * sr);
+  for (let i = 0; i < n; i++) {
+    const t = i / sr;
+    let a = amp;
+    if (i < fade) a *= i / fade; else if (i > n - fade) a *= (n - i) / fade;
+    d[i] = a * Math.sin(2 * Math.PI * (f0 * t + 0.5 * k * t * t));
+  }
+  return buf;
+}
+
+/* ---------- Environment ---------- */
+
+async function checkEnv() {
+  const env = (report.env = {
+    userAgent: navigator.userAgent,
+    isSecureContext: window.isSecureContext,
+    origin: location.origin,
+    apis: {},
+  });
+  for (const name of ['AudioContext', 'AudioWorkletNode', 'DeviceMotionEvent', 'DeviceOrientationEvent',
+    'Accelerometer', 'LinearAccelerationSensor', 'GravitySensor', 'Gyroscope', 'Magnetometer',
+    'AbsoluteOrientationSensor', 'RelativeOrientationSensor']) {
+    env.apis[name] = name in window;
+  }
+  env.apis.getUserMedia = !!navigator.mediaDevices?.getUserMedia;
+  try {
+    const hi = await navigator.userAgentData?.getHighEntropyValues(['model', 'platformVersion']);
+    if (hi) env.device = { model: hi.model, platform: hi.platform, platformVersion: hi.platformVersion };
+  } catch {}
+}
+
+/* ---------- Audio ---------- */
+
+const WORKLET = `
+class Cap extends AudioWorkletProcessor {
+  process(inputs) {
+    const inp = inputs[0];
+    if (inp && inp.length) this.port.postMessage({ frame: currentFrame, ch: inp.map((c) => c.slice()) });
+    return true;
+  }
+}
+registerProcessor('cap', Cap);`;
+
+async function checkAudio() {
+  const audio = (report.audio = {});
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error('getUserMedia unavailable (needs HTTPS or localhost)');
+
+  audio.supportedConstraints = navigator.mediaDevices.getSupportedConstraints();
+  const wanted = {
+    echoCancellation: false, noiseSuppression: false, autoGainControl: false,
+    channelCount: { ideal: 2 }, sampleRate: { ideal: 48000 },
+  };
+  audio.requested = wanted;
+
+  setStatus('מבקש גישה למיקרופון…');
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: wanted, video: false });
+  let ctx;
+  try {
+    const track = stream.getAudioTracks()[0];
+    audio.trackLabel = track.label;
+    audio.settings = track.getSettings();
+    audio.capabilities = track.getCapabilities ? track.getCapabilities() : null;
+    audio.devices = (await navigator.mediaDevices.enumerateDevices())
+      .filter((d) => d.kind.startsWith('audio'))
+      .map((d) => ({ kind: d.kind, label: d.label }));
+
+    try { ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' }); }
+    catch { ctx = new AudioContext(); }
+    await ctx.resume();
+    audio.context = {
+      sampleRate: ctx.sampleRate, state: ctx.state,
+      baseLatency: ctx.baseLatency ?? null, outputLatency: ctx.outputLatency ?? null,
+      outputChannels: ctx.destination.maxChannelCount,
+    };
+
+    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' })));
+    const source = ctx.createMediaStreamSource(stream);
+    const cap = new AudioWorkletNode(ctx, 'cap', {
+      numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1],
+      channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'discrete',
+    });
+    const mute = ctx.createGain();
+    mute.gain.value = 0;
+    source.connect(cap); cap.connect(mute); mute.connect(ctx.destination);
+
+    let rec = null;
+    cap.port.onmessage = (e) => { if (rec) rec.push(e.data); };
+    const capture = async (seconds, buffer) => {
+      rec = [];
+      const when = ctx.currentTime + 0.3;
+      if (buffer) {
+        const node = ctx.createBufferSource();
+        node.buffer = buffer;
+        node.connect(ctx.destination);
+        node.start(when);
+      }
+      await sleep(seconds * 1000 + 900);
+      const chunks = rec; rec = null;
+      const n = chunks.reduce((a, c) => a + c.ch[0].length, 0);
+      const ch = [new Float32Array(n), new Float32Array(n)];
+      let o = 0;
+      for (const c of chunks) { ch[0].set(c.ch[0], o); if (c.ch[1]) ch[1].set(c.ch[1], o); o += c.ch[0].length; }
+      return { ch, firstFrame: chunks[0]?.frame ?? 0, when };
+    };
+
+    const sr = ctx.sampleRate;
+    const sweep = (audio.sweep = { f0: 500, f1: Math.min(23000, sr / 2 - 1000), seconds: 2, amplitude: 0.6 });
+
+    await sleep(400); // let the capture path settle
+    setStatus('מודד רעש רקע… (שקט בבקשה)');
+    const noise = await capture(1.5, null);
+    if (noise.ch[0].length === 0) throw new Error('No samples captured from the microphone');
+    const noiseSpec = noise.ch.map(meanSpectrum);
+    const passes = (audio.passes = { noise: { samples: noise.ch[0].length, stats: noise.ch.map(stats) } });
+    chartData = { sr, passes: {} };
+
+    for (const [key, channel, label] of [['outL', 0, 'שמאל'], ['outR', 1, 'ימין']]) {
+      setStatus(`משמיע צפצוף בערוץ ${label}…`);
+      const buffer = makeSweep(ctx, channel, sweep.f0, sweep.f1, sweep.seconds, sweep.amplitude);
+      const ref = buffer.getChannelData(channel);
+      const got = await capture(sweep.seconds, buffer);
+      const res = (passes[key] = {
+        samples: got.ch[0].length, stats: got.ch.map(stats),
+        bandsDb: [], noiseDb: [], snrDb: [], gainDb: [], offsetSamples: [],
+      });
+      got.ch.forEach((x, m) => {
+        const hit = findOffset(x, ref);
+        const pts = trackedResponse(x, hit.offset, noiseSpec[m], sr, sweep);
+        const bands = bandsFromPoints(pts, sr);
+        res.bandsDb.push(bands.bandsDb); res.noiseDb.push(bands.noiseDb); res.snrDb.push(bands.snrDb);
+        res.gainDb.push(r1(hit.gainDb)); res.offsetSamples.push(hit.offset);
+        if (m === 0) chartData.passes[key] = pts;
+      });
+      res.roundTripMs = r1(((got.firstFrame + res.offsetSamples[0]) / sr - got.when) * 1000);
+      res.interChannel = interChannel(got.ch[0], got.ch[1]);
+      await sleep(300);
+    }
+  } finally {
+    stream.getTracks().forEach((t) => t.stop());
+    if (ctx) ctx.close().catch(() => {});
+  }
+}
+
+/* ---------- Sensors ---------- */
+
+async function checkSensors() {
+  const sensors = (report.sensors = {});
+  const WINDOW_MS = 2500;
+
+  for (const cls of [window.DeviceMotionEvent, window.DeviceOrientationEvent]) {
+    if (typeof cls?.requestPermission === 'function') {
+      try { await cls.requestPermission(); } catch {}
+    }
+  }
+
+  sensors.permissions = {};
+  for (const name of ['accelerometer', 'gyroscope', 'magnetometer']) {
+    try { sensors.permissions[name] = (await navigator.permissions.query({ name })).state; }
+    catch (e) { sensors.permissions[name] = 'query failed: ' + errInfo(e).message; }
+  }
+
+  // Classic events
+  const motion = { events: 0, intervalMs: null, hasAcceleration: false, hasGravityAcceleration: false, hasRotationRate: false, last: null };
+  const onMotion = (e) => {
+    motion.events++;
+    motion.intervalMs = e.interval;
+    if (e.acceleration?.x != null) motion.hasAcceleration = true;
+    if (e.accelerationIncludingGravity?.x != null) motion.hasGravityAcceleration = true;
+    if (e.rotationRate?.alpha != null) motion.hasRotationRate = true;
+    const g = e.accelerationIncludingGravity, r = e.rotationRate;
+    motion.last = { ax: r1(g?.x), ay: r1(g?.y), az: r1(g?.z), ra: r1(r?.alpha), rb: r1(r?.beta), rg: r1(r?.gamma) };
+  };
+  const orient = { events: 0, absoluteEvents: 0, last: null };
+  const onOrient = (e) => { orient.events++; orient.last = { alpha: r1(e.alpha), beta: r1(e.beta), gamma: r1(e.gamma), absolute: e.absolute }; };
+  const onAbs = () => { orient.absoluteEvents++; };
+  window.addEventListener('devicemotion', onMotion);
+  window.addEventListener('deviceorientation', onOrient);
+  window.addEventListener('deviceorientationabsolute', onAbs);
+
+  // Generic Sensor API
+  const generic = (sensors.generic = {});
+  const running = [];
+  for (const name of ['Accelerometer', 'LinearAccelerationSensor', 'GravitySensor', 'Gyroscope', 'Magnetometer',
+    'AbsoluteOrientationSensor', 'RelativeOrientationSensor']) {
+    const g = (generic[name] = { available: name in window });
+    if (!g.available) continue;
+    try {
+      const s = new window[name]({ frequency: 200 });
+      g.requestedHz = 200;
+      g.readings = 0;
+      s.onreading = () => {
+        g.readings++;
+        g.last = s.quaternion ? s.quaternion.map((v) => Math.round(v * 1000) / 1000) : { x: r1(s.x), y: r1(s.y), z: r1(s.z) };
+      };
+      s.onerror = (ev) => { g.error = errInfo(ev.error); };
+      s.start();
+      running.push(s);
+    } catch (e) {
+      g.error = errInfo(e);
+    }
+  }
+
+  await sleep(WINDOW_MS);
+
+  window.removeEventListener('devicemotion', onMotion);
+  window.removeEventListener('deviceorientation', onOrient);
+  window.removeEventListener('deviceorientationabsolute', onAbs);
+  running.forEach((s) => { try { s.stop(); } catch {} });
+
+  const secs = WINDOW_MS / 1000;
+  motion.rateHz = r1(motion.events / secs);
+  orient.rateHz = r1(orient.events / secs);
+  orient.absoluteRateHz = r1(orient.absoluteEvents / secs);
+  for (const g of Object.values(generic)) if (g.readings != null) g.rateHz = r1(g.readings / secs);
+  sensors.deviceMotion = motion;
+  sensors.deviceOrientation = orient;
+}
+
+/* ---------- Rendering ---------- */
+
+function usableRange(snr, minDb = 15) {
+  const good = snr.map((v, i) => (v >= minDb ? i : -1)).filter((i) => i >= 0);
+  return good.length ? { lowKHz: good[0], highKHz: good[good.length - 1] + 1 } : null;
+}
+
+function buildSummary() {
+  const rows = [];
+  const add = (state, label, value) => rows.push({ state, label, value });
+  const { env, audio, sensors } = report;
+
+  add(env.isSecureContext ? 'ok' : 'bad', 'הקשר מאובטח', String(env.isSecureContext));
+
+  if (audio?.error) {
+    add('bad', 'מיקרופון', `${audio.error.name}: ${audio.error.message}`);
+  } else if (audio?.settings) {
+    const s = audio.settings;
+    const raw = s.echoCancellation === false && s.noiseSuppression === false && s.autoGainControl === false;
+    add(raw ? 'ok' : 'warn', 'עיבוד אודיו כבוי',
+      `EC ${s.echoCancellation} · NS ${s.noiseSuppression} · AGC ${s.autoGainControl}`);
+    add(audio.context?.sampleRate >= 44100 ? 'ok' : 'warn', 'קצב דגימה',
+      `context ${audio.context?.sampleRate} Hz · track ${s.sampleRate ?? '?'} Hz`);
+
+    const p = audio.passes;
+    if (p?.outL) {
+      const ic = p.outL.interChannel;
+      if (!ic || ic.secondChannelSilent) add('warn', 'ערוצי מיקרופון', 'mono (one channel only)');
+      else if (ic.diffRatio < 0.02) add('warn', 'ערוצי מיקרופון', '2 channels, identical (duplicated mono)');
+      else add('ok', 'ערוצי מיקרופון', `2 distinct · lag ${ic.lagSamples} smp · level ${ic.levelDiffDb} dB`);
+
+      add('ok', 'רעש רקע', `${p.noise.stats[0].rmsDb} dBFS`);
+      for (const [key, name] of [['outL', 'L'], ['outR', 'R']]) {
+        const range = usableRange(p[key].snrDb[0]);
+        const peak = p[key].stats[0].peak;
+        add(range && range.highKHz >= 18 ? 'ok' : range ? 'warn' : 'bad', `טווח שמיש, ערוץ ${name}`,
+          range ? `${range.lowKHz}–${range.highKHz} kHz (SNR ≥ 15 dB)` : 'no band above 15 dB SNR');
+        if (peak >= 0.98) add('warn', `רוויה, ערוץ ${name}`, `peak ${peak} (clipping – lower the volume)`);
+      }
+      const lvl = (key) => { const b = p[key].bandsDb[0].slice(2, 10); return b.reduce((a, v) => a + v, 0) / b.length; };
+      const diff = r1(lvl('outL') - lvl('outR'));
+      const lagL = p.outL.interChannel?.lagSamples, lagR = p.outR.interChannel?.lagSamples;
+      add('ok', 'השהיית פלט→קלט', `L ${p.outL.roundTripMs} ms · R ${p.outR.roundTripMs} ms`);
+      add('ok', 'הבדל בין ערוצי הפלט', `L−R ${diff} dB · mic lag L ${lagL ?? '–'} / R ${lagR ?? '–'} smp`);
+    }
+  }
+
+  if (sensors?.error) {
+    add('bad', 'חיישנים', `${sensors.error.name}: ${sensors.error.message}`);
+  } else if (sensors) {
+    const m = sensors.deviceMotion;
+    add(m.rateHz >= 50 ? 'ok' : m.rateHz > 0 ? 'warn' : 'bad', 'DeviceMotion',
+      `${m.rateHz} Hz · accel ${m.hasAcceleration} · gyro ${m.hasRotationRate}`);
+    for (const name of ['LinearAccelerationSensor', 'Gyroscope', 'AbsoluteOrientationSensor', 'RelativeOrientationSensor', 'Magnetometer']) {
+      const g = sensors.generic[name];
+      if (!g.available) add('warn', name, 'not available');
+      else if (g.error) add('warn', name, `${g.error.name}: ${g.error.message}`);
+      else add(g.rateHz >= 50 ? 'ok' : g.rateHz > 0 ? 'warn' : 'bad', name, `${g.rateHz} Hz`);
+    }
+  }
+  return rows;
+}
+
+function drawChart() {
+  if (!chartData?.passes?.outL) return;
+  const cv = $('chart'), dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  cv.width = W * dpr; cv.height = H * dpr;
+  const g = cv.getContext('2d');
+  g.scale(dpr, dpr);
+  const css = getComputedStyle(document.documentElement);
+  const col = (n) => css.getPropertyValue(n).trim();
+  const padL = 36, padB = 20, padT = 6, padR = 6;
+  const fMax = chartData.sr / 2, dbMin = -120, dbMax = 0;
+  const X = (f) => padL + (f / fMax) * (W - padL - padR);
+  const Y = (p) => padT + ((dbMax - Math.max(dbMin, 10 * Math.log10(p + 1e-20))) / (dbMax - dbMin)) * (H - padT - padB);
+
+  g.font = '11px system-ui, sans-serif';
+  g.fillStyle = col('--muted'); g.strokeStyle = col('--line'); g.lineWidth = 1;
+  for (let db = -100; db <= -20; db += 20) {
+    const y = Y(10 ** (db / 10));
+    g.beginPath(); g.moveTo(padL, y); g.lineTo(W - padR, y); g.stroke();
+    g.textAlign = 'right'; g.fillText(String(db), padL - 5, y + 4);
+  }
+  for (let f = 0; f <= fMax; f += 4000) {
+    g.beginPath(); g.moveTo(X(f), padT); g.lineTo(X(f), H - padB); g.stroke();
+    g.textAlign = 'center'; g.fillText(f / 1000 + 'k', X(f), H - 5);
+  }
+  const line = (pts, idx, color) => {
+    g.strokeStyle = color; g.lineWidth = 1.5; g.beginPath();
+    pts.forEach((p, i) => (i ? g.lineTo(X(p[0]), Y(p[idx])) : g.moveTo(X(p[0]), Y(p[idx]))));
+    g.stroke();
+  };
+  line(chartData.passes.outL, 2, col('--c-noise'));
+  if (chartData.passes.outR) line(chartData.passes.outR, 1, col('--c-r'));
+  line(chartData.passes.outL, 1, col('--c-l'));
+}
+
+function render() {
+  const box = $('summary');
+  box.textContent = '';
+  for (const row of buildSummary()) {
+    const el = document.createElement('div');
+    el.className = 'row ' + row.state;
+    const dot = document.createElement('span'); dot.className = 'dot';
+    const label = document.createElement('span'); label.className = 'label'; label.textContent = row.label;
+    const value = document.createElement('span'); value.className = 'value'; value.textContent = row.value;
+    el.append(dot, label, value);
+    box.append(el);
+  }
+  $('summaryCard').hidden = false;
+  $('chartCard').hidden = !chartData?.passes?.outL;
+  $('json').textContent = JSON.stringify(report, null, 2);
+  $('reportCard').hidden = false;
+  drawChart();
+}
+
+async function sendReport() {
+  try {
+    const res = await fetch('/report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(report) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    setStatus('הבדיקה הסתיימה. הדוח נשמר במחשב.');
+    return true;
+  } catch (e) {
+    setStatus('הבדיקה הסתיימה. השליחה למחשב נכשלה – אפשר להעתיק את הדוח ולהדביק בצ׳אט.');
+    return false;
+  }
+}
+
+$('run').addEventListener('click', async () => {
+  $('run').disabled = true;
+  report = { timestamp: new Date().toISOString() };
+  chartData = null;
+  try {
+    await checkEnv();
+    try { await checkAudio(); }
+    catch (e) { report.audio = { ...(report.audio ?? {}), error: errInfo(e) }; }
+    setStatus('מודד חיישנים…');
+    try { await checkSensors(); }
+    catch (e) { report.sensors = { ...(report.sensors ?? {}), error: errInfo(e) }; }
+    render();
+    await sendReport();
+  } finally {
+    $('run').disabled = false;
+  }
+});
+$('send').addEventListener('click', sendReport);
+$('copy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(JSON.stringify(report, null, 2)); setStatus('הדוח הועתק.'); }
+  catch { setStatus('ההעתקה נכשלה – אפשר לסמן את הטקסט ידנית.'); }
+});
+window.addEventListener('resize', drawChart);
+</script>
+</body>
+</html>

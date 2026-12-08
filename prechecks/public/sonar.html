@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surround – מד הדים</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #14171c; --muted: #5d6673; --line: #dfe3e8;
+    --accent: #1f5fd1; --warn: #a15c00; --trace: #1f5fd1; --trace-live: #a9b4c4; --mark: #d1561f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101216; --card: #191c22; --ink: #eceef2; --muted: #98a1ae; --line: #2a2f38;
+      --accent: #6ea0ff; --warn: #e2a13c; --trace: #6ea0ff; --trace-live: #4a5362; --mark: #ff9a66;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  p.lead { color: var(--muted); margin: 0 0 16px; }
+  a { color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+          padding: 14px 16px; margin: 0 0 14px; }
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+  .controls label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
+  .controls label.check { flex-direction: row; align-items: center; gap: 8px; font-size: 15px; color: var(--ink); }
+  select { font: inherit; padding: 8px; border-radius: 8px; border: 1px solid var(--line);
+           background: var(--card); color: var(--ink); }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 12px 18px;
+           background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+  button:disabled { opacity: .45; cursor: default; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  #status { min-height: 24px; margin: 10px 0; color: var(--muted); font-size: 14px; }
+  #status.warn { color: var(--warn); }
+  .readout { display: flex; align-items: baseline; gap: 12px; direction: ltr; margin-bottom: 6px;
+             font-variant-numeric: tabular-nums; }
+  #dist { font-size: 34px; font-weight: 700; white-space: nowrap; }
+  #level { color: var(--muted); font-size: 14px; }
+  canvas { width: 100%; display: block; }
+  #scan { height: 220px; }
+  #fall { height: 300px; }
+  .cap { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+  ol { margin: 0; padding-inline-start: 20px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>מד הדים</h1>
+  <p class="lead">הטלפון משדר צ׳ירפים קצרים ומציג את ההדים לפי מרחק. · <a href="scan.html">סריקת חדר</a> · <a href="./">בדיקת יכולות</a></p>
+
+  <div class="card controls">
+    <label>תחום תדרים
+      <select id="band">
+        <option value="mid">10–18 kHz (חזק, נשמע)</option>
+        <option value="high">16–22 kHz (שקט, חלש יותר)</option>
+        <option value="wide">3–19 kHz (רחב, רועש)</option>
+      </select>
+    </label>
+    <label>רמקול
+      <select id="speaker">
+        <option value="1">R – החזק (כנראה התחתון)</option>
+        <option value="0">L – כנראה האפרכסת</option>
+      </select>
+    </label>
+    <label>קצב שידור
+      <select id="period">
+        <option value="4096">12 בשנייה</option>
+        <option value="8192">6 בשנייה</option>
+        <option value="16384">3 בשנייה</option>
+      </select>
+    </label>
+    <label>טווח תצוגה
+      <select id="range">
+        <option value="2">2 מ׳</option>
+        <option value="4" selected>4 מ׳</option>
+        <option value="8">8 מ׳</option>
+      </select>
+    </label>
+    <label class="check"><input type="checkbox" id="tvg" checked> פיצוי מרחק</label>
+  </div>
+
+  <div class="actions">
+    <button id="toggle">התחל</button>
+    <button id="calib" class="secondary" disabled>כיול רקע</button>
+    <button id="clear" class="secondary" disabled>בטל כיול</button>
+  </div>
+  <div id="status" role="status"></div>
+
+  <div class="card">
+    <p class="cap">ההד החזק ביותר (מעל 15 ס״מ)</p>
+    <div class="readout"><span id="dist">–</span><span id="level"></span></div>
+    <canvas id="scan" dir="ltr"></canvas>
+  </div>
+
+  <div class="card">
+    <p class="cap">היסטוריה: כל שורה היא שידור אחד, החדש למעלה. הציר האופקי הוא מרחק.</p>
+    <canvas id="fall" dir="ltr"></canvas>
+  </div>
+
+  <div class="card">
+    <ol>
+      <li>עוצמת מדיה 70% ומעלה. לוחצים "התחל".</li>
+      <li>מחזיקים את הטלפון באוויר, לוחצים "כיול רקע" ומניפים אותו לאט כשתי שניות. זה מסיר את הקול שמגיע ישירות מהרמקול למיקרופון.</li>
+      <li>מכוונים את תחתית הטלפון לקיר, מתקרבים ומתרחקים, ומחפשים שיא שזז איתכם.</li>
+    </ol>
+  </div>
+</main>
+
+<script src="fft.js"></script>
+<script src="core.js"></script>
+<script>
+'use strict';
+const MIN_ECHO_M = 0.15;    // closer than this is the phone itself
+const CALIB_PINGS = 24;
+const SPAN_DB = 60;
+
+const $ = (id) => document.getElementById(id);
+const setStatus = (t, warn = false) => { $('status').textContent = t; $('status').classList.toggle('warn', warn); };
+
+let audio = null;   // { proc, stop }
+let st = null;      // { base, calib, cur, avg } for the running session
+
+/* ---------- Per-ping processing ---------- */
+
+function onProfile(p, prof) {
+  if (!st) return;
+  if (prof.resynced) st.base = st.calib = st.avg = null;
+  const M = p.M, { zr, zi } = prof;
+
+  if (st.calib) {
+    const c = st.calib;
+    for (let i = 0; i < M; i++) { c.re[i] += zr[i]; c.im[i] += zi[i]; }
+    if (++c.count >= CALIB_PINGS) {
+      for (let i = 0; i < M; i++) { c.re[i] /= c.count; c.im[i] /= c.count; }
+      st.base = c; st.calib = null; st.avg = null;
+    }
+  }
+
+  const cur = new Float64Array(M), base = st.base;
+  for (let i = 0; i < M; i++) {
+    const a = zr[i] - (base ? base.re[i] : 0), b = zi[i] - (base ? base.im[i] : 0);
+    cur[i] = a * a + b * b;
+  }
+  st.cur = cur;
+  if (!st.avg) st.avg = cur.slice();
+  else for (let i = 0; i < M; i++) st.avg[i] += 0.3 * (cur[i] - st.avg[i]);
+  draw(p);
+}
+
+/* ---------- Drawing ---------- */
+
+const view = { top: null };
+const PAD = { l: 34, r: 6, t: 6, b: 18 };
+
+function toDb(pow, n, tvg, sr) {
+  const out = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let v = 10 * Math.log10(pow[i] + 1e-16);
+    if (tvg) v += 20 * Math.log10(Math.max(0.05, (i * C) / (2 * sr))); // spreading loss, re 1 m
+    out[i] = v;
+  }
+  return out;
+}
+
+function colMax(levels, n, cols) {
+  const out = new Float32Array(cols);
+  for (let x = 0; x < cols; x++) {
+    const i0 = Math.floor((x / cols) * n), i1 = Math.max(i0 + 1, Math.floor(((x + 1) / cols) * n));
+    let m = -Infinity;
+    for (let i = i0; i < i1 && i < n; i++) if (levels[i] > m) m = levels[i];
+    out[x] = m;
+  }
+  return out;
+}
+
+function drawScan(avg, cur, n, rangeM, lo, hi, peakIdx) {
+  const cv = $('scan'), dpr = fitCanvas(cv), g = cv.getContext('2d');
+  const W = cv.width / dpr, H = cv.height / dpr, pw = W - PAD.l - PAD.r, ph = H - PAD.t - PAD.b;
+  const css = getComputedStyle(document.documentElement), col = (v) => css.getPropertyValue(v).trim();
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const Y = (db) => PAD.t + ((hi - Math.min(hi, Math.max(lo, db))) / (hi - lo)) * ph;
+
+  g.font = '11px system-ui, sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = col('--line'); g.fillStyle = col('--muted');
+  for (let db = Math.ceil(lo / 20) * 20; db <= hi; db += 20) {
+    g.beginPath(); g.moveTo(PAD.l, Y(db)); g.lineTo(W - PAD.r, Y(db)); g.stroke();
+    g.textAlign = 'right'; g.fillText(String(db), PAD.l - 4, Y(db) + 4);
+  }
+  const step = rangeM <= 2 ? 0.25 : rangeM <= 4 ? 0.5 : 1;
+  for (let m = 0; m <= rangeM + 1e-9; m += step) {
+    const x = PAD.l + (m / rangeM) * pw;
+    g.beginPath(); g.moveTo(x, PAD.t); g.lineTo(x, PAD.t + ph); g.stroke();
+    g.textAlign = m === 0 ? 'left' : m >= rangeM - 1e-9 ? 'right' : 'center';
+    g.fillText(m + (m >= rangeM - 1e-9 ? ' m' : ''), x, H - 4);
+  }
+
+  const cols = Math.max(1, Math.floor(pw));
+  const trace = (levels, color, width) => {
+    const c = colMax(levels, n, cols);
+    g.strokeStyle = color; g.lineWidth = width; g.beginPath();
+    for (let x = 0; x < cols; x++) (x ? g.lineTo(PAD.l + x, Y(c[x])) : g.moveTo(PAD.l + x, Y(c[x])));
+    g.stroke();
+  };
+  trace(cur, col('--trace-live'), 1);
+  trace(avg, col('--trace'), 1.75);
+
+  const px = PAD.l + (peakIdx / n) * pw;
+  g.fillStyle = col('--mark');
+  g.beginPath(); g.arc(px, Y(avg[peakIdx]), 4, 0, 2 * Math.PI); g.fill();
+}
+
+function drawFall(cur, n, lo, hi) {
+  const cv = $('fall'), dpr = fitCanvas(cv), g = cv.getContext('2d');
+  const x0 = Math.round(PAD.l * dpr), w = cv.width - x0 - Math.round(PAD.r * dpr), rowH = Math.max(1, Math.round(2 * dpr));
+  if (w <= 0) return;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.drawImage(cv, 0, 0, cv.width, cv.height - rowH, 0, rowH, cv.width, cv.height - rowH);
+  const c = colMax(cur, n, w), img = g.createImageData(w, rowH);
+  for (let x = 0; x < w; x++) {
+    const t = (c[x] - lo) / (hi - lo);
+    for (let y = 0; y < rowH; y++) heat(t, img.data, (y * w + x) * 4);
+  }
+  g.putImageData(img, x0, 0);
+}
+
+function draw(p) {
+  if (!st?.avg) return;
+  const rangeM = +$('range').value, tvg = $('tvg').checked;
+  const n = Math.min(p.M, Math.floor((rangeM * 2 * p.sr) / C));
+  const avg = toDb(st.avg, n, tvg, p.sr), cur = toDb(st.cur, n, tvg, p.sr);
+  const iMin = Math.ceil((MIN_ECHO_M * 2 * p.sr) / C);
+  let peak = -Infinity, pi = iMin;
+  for (let i = iMin; i < n; i++) if (avg[i] > peak) { peak = avg[i]; pi = i; }
+  view.top = view.top == null || peak > view.top ? peak : view.top + 0.03 * (peak - view.top);
+  const hi = view.top + 6, lo = hi - SPAN_DB;
+
+  drawScan(avg, cur, n, rangeM, lo, hi, pi);
+  drawFall(cur, n, lo, hi);
+  $('dist').textContent = ((pi * C) / (2 * p.sr)).toFixed(2) + ' m';
+  $('level').textContent = `${peak.toFixed(0)} dB`;
+
+  const direct = (20 * Math.log10(p.directGain)).toFixed(1);
+  const state = st.calib ? `מכייל… ${st.calib.count}/${CALIB_PINGS}` : st.base ? 'רקע מכויל' : 'ללא כיול';
+  const clip = p.inputPeak >= 0.98;
+  setStatus(clip ? 'המיקרופון ברוויה – כדאי להנמיך את העוצמה.'
+    : `${state} · מסלול ישיר ⁦${direct} dB⁩ · סנכרונים מחדש ${p.resyncs}`, clip);
+}
+
+/* ---------- Controls ---------- */
+
+let wakeLock = null;
+
+// ?sim: a fixed wall and one we walk towards and away from.
+const simEchoes = (t) => {
+  const r = 1.3 + 0.7 * Math.sin(t / 1.5);
+  return [[2.6, 0.0015], [r, 0.004 / r]];
+};
+
+async function start() {
+  const opts = { N: +$('period').value, band: $('band').value, channel: +$('speaker').value, onProfile };
+  view.top = null;
+  const fall = $('fall');
+  fall.getContext('2d').clearRect(0, 0, fall.width, fall.height);
+  setStatus('מתחיל…');
+  st = { base: null, calib: null, cur: null, avg: null };
+  audio = SIM ? startSim({ ...opts, echoes: simEchoes }) : await startAudio(opts);
+  $('toggle').textContent = 'עצור';
+  $('calib').disabled = $('clear').disabled = false;
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+}
+
+function stop() {
+  audio?.stop();
+  audio = null; st = null;
+  wakeLock?.release().catch(() => {});
+  wakeLock = null;
+  $('toggle').textContent = 'התחל';
+  $('calib').disabled = $('clear').disabled = true;
+  setStatus('');
+}
+
+$('toggle').addEventListener('click', async () => {
+  $('toggle').disabled = true;
+  try {
+    if (audio) stop(); else await start();
+  } catch (e) {
+    stop();
+    setStatus(`לא הצלחתי להתחיל: ${e?.name ?? 'Error'} – ${e?.message ?? e}`, true);
+  } finally {
+    $('toggle').disabled = false;
+  }
+});
+
+for (const id of ['band', 'speaker', 'period']) {
+  $(id).addEventListener('change', async () => {
+    if (!audio) return;
+    stop();
+    try { await start(); } catch (e) { stop(); setStatus(`לא הצלחתי להתחיל: ${e?.message ?? e}`, true); }
+  });
+}
+$('tvg').addEventListener('change', () => { view.top = null; });
+$('range').addEventListener('change', () => { view.top = null; });
+
+$('calib').addEventListener('click', () => {
+  const p = audio?.proc;
+  if (!st || !p || p.p0 < 0) return;
+  st.base = null;
+  st.calib = { re: new Float64Array(p.M), im: new Float64Array(p.M), count: 0 };
+  view.top = null;
+});
+$('clear').addEventListener('click', () => {
+  if (!st) return;
+  st.base = st.calib = st.avg = null;
+  view.top = null;
+});
+</script>
+</body>
+</html>

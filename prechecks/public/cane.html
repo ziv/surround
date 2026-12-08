@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0c0e12">
+<title>Surround – מקל קול</title>
+<style>
+  :root { --bg: #0c0e12; --ink: #f2f4f7; --muted: #8e97a6; --line: #272c35; --wave: #58c7f3; --alert: #ff6b4a; --alert-bg: #3a1109; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); overflow: hidden; overscroll-behavior: none;
+         font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; transition: background-color .15s; }
+  body.alert { background: var(--alert-bg); }
+  /* The phone is held with its bottom edge, where the speaker is, pointing ahead. The whole
+     screen is turned half a circle so that it reads the right way up for the person holding it,
+     and "up" on the page is the direction the sound leaves in. */
+  .stage { position: fixed; inset: 0; transform: rotate(180deg); display: flex; flex-direction: column;
+           padding: env(safe-area-inset-bottom) 16px env(safe-area-inset-top); }
+  canvas { flex: 1 1 0; min-height: 0; width: 100%; display: block; }
+  .readout { flex: none; text-align: center; direction: ltr; line-height: 1; padding: 4px 0 10px;
+             font-variant-numeric: tabular-nums; }
+  #dist { font-size: min(34vw, 22vh); font-weight: 800; letter-spacing: -0.02em; }
+  #unit { font-size: min(7vw, 5vh); color: var(--muted); margin-inline-start: 6px; }
+  body.alert #dist { color: var(--alert); }
+  .panel { flex: none; padding: 6px 0 14px; }
+  .row { display: flex; justify-content: space-between; align-items: baseline; color: var(--muted); font-size: 15px; }
+  .row output { color: var(--ink); font-weight: 700; font-size: 18px; }
+  input[type=range] { width: 100%; height: 40px; accent-color: var(--wave); margin: 2px 0 8px; direction: ltr; }
+  button { width: 100%; font: inherit; font-size: 20px; font-weight: 700; border: 0; border-radius: 14px; padding: 16px;
+           background: var(--wave); color: #06222e; cursor: pointer; }
+  button.on { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  button:disabled { opacity: .5; }
+  #status { min-height: 20px; margin-top: 8px; text-align: center; color: var(--muted); font-size: 13px; }
+  #status.warn { color: var(--alert); }
+  #status a { color: inherit; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <canvas id="cane" aria-hidden="true"></canvas>
+  <div class="readout" role="status" aria-label="מרחק"><span id="dist">∞</span><span id="unit" hidden>ס״מ</span></div>
+  <div class="panel">
+    <div class="row"><label for="alert">רטט כשהמכשול קרוב מ־</label><output id="alertOut">50 ס״מ</output></div>
+    <input id="alert" type="range" min="10" max="100" step="5" value="50">
+    <button id="toggle">הפעל</button>
+    <div id="status">תחתית הטלפון קדימה · עוצמת מדיה 70% ומעלה · <a href="./">עוד דפים</a></div>
+  </div>
+</div>
+
+<script src="fft.js"></script>
+<script src="core.js"></script>
+<script src="cane-detect.js"></script>
+<script>
+'use strict';
+const N = 4096;               // ping period in samples: 12 pings a second
+const MISSES_TO_CLEAR = 3;    // pings without an echo before the screen says "clear"
+const JUMP_M = 0.1;           // a change this large is a new obstacle, not jitter: show it at once
+const IDLE_TEXT = $('status').innerHTML;
+
+function $(id) { return document.getElementById(id); }
+const setStatus = (t, warn = false) => { $('status').textContent = t; $('status').classList.toggle('warn', warn); };
+
+let audio = null, detector = null, wakeLock = null;
+let shownM = null;            // the distance on screen, null for "clear"
+let misses = 0;
+let alertM = 0.5;
+
+/* ---------- The one setting ---------- */
+
+function readAlert() {
+  alertM = +$('alert').value / 100;
+  $('alertOut').textContent = `${$('alert').value} ס״מ`;
+  try { localStorage.setItem('cane.alertCm', $('alert').value); } catch {}
+  render();
+}
+try {
+  const saved = +localStorage.getItem('cane.alertCm');
+  if (saved >= 10 && saved <= 100) $('alert').value = saved;
+} catch {}
+$('alert').addEventListener('input', readAlert);
+
+/* ---------- Echoes in, distance out ---------- */
+
+function onProfile(proc, prof) {
+  if (!audio) return;
+  detector ??= createCaneDetector(proc.sr, proc.M, C);
+  if (prof.resynced) detector.reset();
+  const d = detector.push(prof.zr, prof.zi).distanceM;
+  if (d == null) { if (++misses >= MISSES_TO_CLEAR) shownM = null; }
+  else {
+    misses = 0;
+    shownM = shownM == null || Math.abs(d - shownM) > JUMP_M ? d : shownM + 0.5 * (d - shownM);
+  }
+  if (proc.inputPeak >= 0.98) setStatus('המיקרופון ברוויה – כדאי להנמיך את העוצמה.', true);
+  else if ($('status').classList.contains('warn')) setStatus('');
+  render();
+}
+
+const alerting = () => audio != null && shownM != null && shownM < alertM;
+
+function render() {
+  $('dist').textContent = shownM == null ? '∞' : String(Math.round(shownM * 100));
+  $('unit').hidden = shownM == null;
+  document.body.classList.toggle('alert', alerting());
+  buzz();
+}
+
+/* ---------- Vibration ---------- */
+
+// Short pulses that come faster as the obstacle gets nearer, and run together when it is
+// within a quarter of the alert distance.
+let buzzTimer = null, buzzing = false;
+function buzz() {
+  if (buzzTimer != null) return;
+  if (!alerting()) {
+    if (buzzing) navigator.vibrate?.(0);
+    buzzing = false;
+    return;
+  }
+  buzzing = true;
+  const nearness = shownM / alertM, period = 110 + 520 * nearness;
+  navigator.vibrate?.(nearness < 0.25 ? period : 70);
+  buzzTimer = setTimeout(() => { buzzTimer = null; buzz(); }, period);
+}
+
+/* ---------- The cane ---------- */
+
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+function drawCane(now) {
+  const cv = $('cane'), dpr = fitCanvas(cv), g = cv.getContext('2d');
+  const W = cv.width / dpr, H = cv.height / dpr;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  if (H < 60) return;
+
+  // Up on the canvas is the phone's bottom edge. The space above the tip stands for one metre.
+  const x = W / 2, tipY = Math.max(70, H * 0.42), air = tipY - 10, hot = alerting();
+  const wave = css(hot ? '--alert' : '--wave');
+
+  if (audio) {
+    const reach = shownM == null ? air + 40 : Math.max(10, (shownM / CANE.MAX_M) * air);
+    g.save();
+    g.beginPath(); g.rect(0, tipY - reach, W, reach + 2); g.clip();     // sound stops at the obstacle
+    g.strokeStyle = wave; g.lineWidth = 3; g.lineCap = 'round';
+    const period = hot ? 550 : 1100, count = 4;
+    for (let k = 0; k < count; k++) {
+      const phase = still ? (k + 1) / (count + 1) : ((now / period + k / count) % 1);
+      g.globalAlpha = 0.9 * (1 - phase);
+      g.beginPath(); g.arc(x, tipY, 12 + phase * (air + 30), -Math.PI * 0.8, -Math.PI * 0.2); g.stroke();
+    }
+    g.restore();
+    if (shownM != null) {                                                // the obstacle itself
+      g.strokeStyle = wave; g.lineWidth = 7; g.lineCap = 'round';
+      g.beginPath(); g.moveTo(x - W * 0.3, tipY - reach); g.lineTo(x + W * 0.3, tipY - reach); g.stroke();
+    }
+  }
+
+  // A white cane: red lower section, ball tip, dark grip with a wrist loop.
+  const gripTop = H - Math.min(90, H * 0.28), redEnd = tipY + (gripTop - tipY) * 0.28;
+  g.lineCap = 'round';
+  g.strokeStyle = '#f4f5f7'; g.lineWidth = 9;
+  g.beginPath(); g.moveTo(x, redEnd); g.lineTo(x, gripTop); g.stroke();
+  g.strokeStyle = '#e23b2e';
+  g.beginPath(); g.moveTo(x, tipY + 8); g.lineTo(x, redEnd); g.stroke();
+  g.strokeStyle = '#3b414c'; g.lineWidth = 13;
+  g.beginPath(); g.moveTo(x, gripTop); g.lineTo(x, H - 8); g.stroke();
+  g.strokeStyle = '#6b7380'; g.lineWidth = 2.5;
+  g.beginPath(); g.ellipse(x + 13, H - 26, 11, 20, 0.25, 0, 2 * Math.PI); g.stroke();
+  g.fillStyle = '#f4f5f7';
+  g.beginPath(); g.arc(x, tipY + 4, 8, 0, 2 * Math.PI); g.fill();
+}
+
+function frame(now) {
+  drawCane(now);
+  if (audio && !still) requestAnimationFrame(frame);
+}
+
+/* ---------- Start and stop ---------- */
+
+// ?sim: a wall that comes and goes between 10 cm and 1.4 m, as loud as the calibrated one.
+const simWall = (t) => { const r = 0.75 + 0.65 * Math.sin(t / 2.5); return [[r, 0.04 / r]]; };
+
+async function start() {
+  setStatus('מתחיל…');
+  shownM = null; misses = 0; detector = null;
+  const opts = { N, band: 'mid', channel: 1, onProfile };
+  audio = SIM ? startSim({ ...opts, echoes: simWall }) : await startAudio(opts);
+  $('toggle').textContent = 'עצור';
+  $('toggle').classList.add('on');
+  setStatus('');
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+  render();
+  requestAnimationFrame(frame);
+}
+
+function stop() {
+  audio?.stop();
+  audio = null; detector = null; shownM = null;
+  clearTimeout(buzzTimer); buzzTimer = null; buzzing = false;
+  navigator.vibrate?.(0);
+  wakeLock?.release().catch(() => {});
+  wakeLock = null;
+  $('toggle').textContent = 'הפעל';
+  $('toggle').classList.remove('on');
+  $('status').classList.remove('warn');
+  $('status').innerHTML = IDLE_TEXT;
+  render();
+  requestAnimationFrame(drawCane);
+}
+
+$('toggle').addEventListener('click', async () => {
+  $('toggle').disabled = true;
+  try {
+    if (audio) stop(); else await start();
+  } catch (e) {
+    stop();
+    setStatus(`לא הצלחתי להתחיל: ${e?.name ?? 'Error'} – ${e?.message ?? e}`, true);
+  } finally {
+    $('toggle').disabled = false;
+  }
+});
+
+document.addEventListener('visibilitychange', () => { if (document.hidden && audio) stop(); });
+addEventListener('resize', () => requestAnimationFrame(drawCane));
+
+readAlert();
+requestAnimationFrame(drawCane);
+</script>
+</body>
+</html>

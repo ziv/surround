@@ -1,0 +1,13 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "surround",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "prechecks/serve.mjs"
+      ],
+      "port": 8080
+    }
+  ]
+}

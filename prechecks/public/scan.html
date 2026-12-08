@@ -1,0 +1,504 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surround – סריקת חדר</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #14171c; --muted: #5d6673; --line: #dfe3e8;
+    --accent: #1f5fd1; --warn: #a15c00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101216; --card: #191c22; --ink: #eceef2; --muted: #98a1ae; --line: #2a2f38;
+      --accent: #6ea0ff; --warn: #e2a13c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  p.lead { color: var(--muted); margin: 0 0 16px; }
+  a { color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+          padding: 14px 16px; margin: 0 0 14px; }
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+  .controls label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
+  select, input[type=number] { font: inherit; padding: 8px; width: 100%; border-radius: 8px; border: 1px solid var(--line);
+           background: var(--card); color: var(--ink); }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 12px 18px;
+           background: var(--accent); color: #fff; cursor: pointer; }
+  button:disabled { opacity: .45; cursor: default; }
+  #status { min-height: 24px; margin: 10px 0; color: var(--muted); font-size: 14px; }
+  #status.warn { color: var(--warn); }
+  canvas { width: 100%; display: block; border-radius: 8px; background: #000004; }
+  #map { aspect-ratio: 1 / 1; }
+  #sino { height: 200px; }
+  .cap { font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+  ol { margin: 0; padding-inline-start: 20px; }
+  #peaks { margin: 10px 0 0; padding: 0; list-style: none; }
+  #peaks li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0;
+              border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+  #peaks li span:last-child { color: var(--muted); }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>סריקת חדר</h1>
+  <p class="lead">סיבוב אחד במקום, והטלפון מחשב מאיפה חזרו ההדים. · <a href="sonar.html">מד הדים</a> · <a href="./">בדיקת יכולות</a></p>
+
+  <div class="card">
+    <ol>
+      <li>עומדים במקום פנוי, לא צמוד לקיר. עוצמת מדיה 70% ומעלה.</li>
+      <li>מחזיקים את הטלפון שטוח, מסך למעלה, ביד מושטת קדימה, כשהתחתית שלו פונה החוצה.</li>
+      <li>לוחצים "התחל סריקה", מושיטים את היד, וכשהספירה לאחור נגמרת מסתובבים לאט סיבוב שלם, כחצי דקה, כשהיד נשארת מושטת ובאותו גובה.</li>
+    </ol>
+  </div>
+
+  <div class="card controls">
+    <label>תחום תדרים
+      <select id="band">
+        <option value="mid">10–18 kHz (חזק, נשמע)</option>
+        <option value="high">16–22 kHz (שקט, חלש יותר)</option>
+        <option value="wide">3–19 kHz (רחב, רועש)</option>
+      </select>
+    </label>
+    <label>רמקול
+      <select id="speaker">
+        <option value="1">R – החזק (כנראה התחתון)</option>
+        <option value="0">L – כנראה האפרכסת</option>
+      </select>
+    </label>
+    <label>טווח המפה
+      <select id="range">
+        <option value="3">3 מ׳</option>
+        <option value="5" selected>5 מ׳</option>
+        <option value="7.5">7.5 מ׳</option>
+      </select>
+    </label>
+    <label>מרחק הטלפון מציר הסיבוב (מ׳)
+      <input id="rho" type="number" inputmode="decimal" min="0.3" max="1.3" step="0.05" placeholder="אוטומטי">
+    </label>
+  </div>
+
+  <button id="toggle">התחל סריקה</button>
+  <div id="status" role="status"></div>
+
+  <div class="card">
+    <h2>מפה מלמעלה</h2>
+    <p class="cap">המרכז הוא המקום שבו עמדת, ולמעלה הוא הכיוון שאליו פנית בתחילת הסריקה. כל קו הוא משטח שזוהה, באורך של הקטע שהסריקה באמת שמעה. קו מקווקו הוא זיהוי חלש.</p>
+    <canvas id="map" dir="ltr"></canvas>
+    <ul id="peaks"></ul>
+  </div>
+
+  <div class="card" id="sinoCard" hidden>
+    <h2>הנתונים הגולמיים</h2>
+    <p class="cap">ציר אופקי: כיוון היד (0–360°). ציר אנכי: מרחק ההד, הקרוב למטה. כל משטח נראה כקשת, והקווים התכולים הם הקשתות שהחישוב התאים.</p>
+    <canvas id="sino" dir="ltr"></canvas>
+  </div>
+</main>
+
+<script src="fft.js"></script>
+<script src="core.js"></script>
+<script src="recon.js"></script>
+<script>
+'use strict';
+const NB = 180;            // heading bins (2° each)
+const RBIN = 6;            // samples per range bin (~2.1 cm)
+const LAG_MS = 120;        // a profile describes sound from roughly this long ago
+const DONE = 0.97;         // covered fraction of the circle that ends the scan
+const MAX_PINGS = 1200;
+const LEAD_IN_MS = 3000;    // time to reach out after pressing start
+const NEIGHBOURS = 6;        // a ping is judged against this many pings before and after it
+const TILT_LIMIT = 0.6;    // rad; beyond this the phone is not flat enough to have a heading
+const TWO_PI = 2 * Math.PI;
+
+const $ = (id) => document.getElementById(id);
+const setStatus = (t, warn = false) => { $('status').textContent = t; $('status').classList.toggle('warn', warn); };
+const wrap = (a) => ((a % TWO_PI) + TWO_PI) % TWO_PI;
+const binOf = (h) => Math.min(NB - 1, Math.floor((wrap(h) / TWO_PI) * NB));
+
+let audio = null, sensor = null, wakeLock = null;
+let scan = null;     // while scanning
+let result = null;   // after computing
+
+/* ---------- Orientation ---------- */
+
+const hist = [];
+
+// Heading = the compass-like direction the phone's bottom edge points at, counter-clockwise
+// seen from above. The quaternion rotates device axes into the world; the bottom is device −Y.
+function pushHeading(q) {
+  const [x, y, z, w] = q;
+  const vx = -2 * (x * y - w * z), vy = -(1 - 2 * (x * x + z * z)), vz = -2 * (y * z + w * x);
+  hist.push({ t: performance.now(), h: Math.atan2(vy, vx), tilt: Math.asin(Math.max(-1, Math.min(1, vz))) });
+  if (hist.length > 240) hist.shift();
+}
+
+function headingAt(t) {
+  for (let i = hist.length - 1; i >= 0; i--) if (hist[i].t <= t) return hist[i];
+  return hist[0] ?? null;
+}
+
+function startOrientation() {
+  if (!('RelativeOrientationSensor' in window)) throw new Error('RelativeOrientationSensor is not available');
+  const s = new RelativeOrientationSensor({ frequency: 60, referenceFrame: 'device' });
+  s.onreading = () => pushHeading(s.quaternion);
+  s.onerror = (e) => setStatus(`שגיאת חיישן: ${e.error?.name ?? ''} ${e.error?.message ?? ''}`, true);
+  s.start();
+  return s;
+}
+
+/* ---------- Simulated room (?sim) ---------- */
+
+const SIM_RHO = 0.45;
+const SIM_WALLS = [[10, 2.2], [100, 1.4], [190, 1.9], [280, 2.6]]; // bearing°, distance from the axis
+let simTheta = 0;
+function simRoom(t) {
+  simTheta = 0.5 + t * (18 * Math.PI / 180);
+  const out = [[1.1, 0.003], [0.4, 0.01]]; // floor and the user's own body: constant range
+  out.push([2.2 + 1.9, 0.001], [1.4 + 2.6, 0.0008]); // wall → opposite wall → phone: the room's two spans
+  for (const [deg, D] of SIM_WALLS) {
+    const r = D - SIM_RHO * Math.cos(simTheta - (deg * Math.PI) / 180);
+    out.push([r, 0.004 / r]);
+  }
+  return out;
+}
+
+/* ---------- Scanning ---------- */
+
+function onProfile(proc, prof) {
+  if (!scan) return;
+  const hd = SIM ? { h: simTheta, tilt: 0 } : headingAt(performance.now() - LAG_MS);
+  if (!hd) return;
+  // Pressing the button and reaching out disturbs the first pings, so wait before recording.
+  const wait = scan.startAt - performance.now();
+  if (wait > 0) { setStatus(`מושיטים את היד… מתחילים בעוד ${Math.ceil(wait / 1000)}`); return; }
+  scan.proc = proc;
+  if (scan.theta0 == null) scan.theta0 = hd.h;
+
+  const flat = Math.abs(hd.tilt) <= TILT_LIMIT;
+  if (flat) {
+    scan.pings.push({ h: hd.h, zr: Float32Array.from(prof.zr), zi: Float32Array.from(prof.zi) });
+    const b = binOf(hd.h);
+    if (!scan.covered[b]) { scan.covered[b] = 1; scan.n++; }
+  }
+  drawProgress(hd.h);
+  const pct = Math.round((scan.n / NB) * 100);
+  if (proc.inputPeak >= 0.98) setStatus('המיקרופון ברוויה – כדאי להנמיך את העוצמה.', true);
+  else if (!flat) setStatus('הטלפון לא שטוח: מסך למעלה, התחתית פונה החוצה.', true);
+  else setStatus(`ממשיכים להסתובב לאט… ${pct}%`);
+  if (scan.n >= DONE * NB || scan.pings.length >= MAX_PINGS) finish();
+}
+
+function drawProgress(h) {
+  const cv = $('map'), dpr = fitCanvas(cv), g = cv.getContext('2d');
+  const W = cv.width, cx = W / 2, cy = W / 2, R = W * 0.38;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.clearRect(0, 0, W, W);
+  const screenAngle = (theta) => -(theta - scan.theta0 + Math.PI / 2); // canvas angles run clockwise
+  g.lineWidth = 10 * dpr;
+  for (let b = 0; b < NB; b++) {
+    const a0 = screenAngle(((b + 1) / NB) * TWO_PI), a1 = screenAngle((b / NB) * TWO_PI);
+    g.strokeStyle = scan.covered[b] ? 'rgb(240,120,30)' : 'rgba(255,255,255,0.14)';
+    g.beginPath(); g.arc(cx, cy, R, a0, a1 + 0.004); g.stroke();
+  }
+  const a = screenAngle(h);
+  g.strokeStyle = '#fff'; g.lineWidth = 3 * dpr;
+  g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + R * 0.85 * Math.cos(a), cy + R * 0.85 * Math.sin(a)); g.stroke();
+  g.fillStyle = '#fff'; g.textAlign = 'center';
+  g.font = `600 ${26 * dpr}px system-ui, sans-serif`;
+  g.fillText(Math.round((scan.n / NB) * 100) + '%', cx, cy + R + 40 * dpr);
+}
+
+/* ---------- Reconstruction ---------- */
+
+// Mean echo amplitude per (heading bin, range bin). The reconstruction itself is in recon.js.
+function buildSinogram(pings, proc) {
+  const M = proc.M, sr = proc.sr, NR = Math.floor(M / RBIN), binM = (RBIN * C) / (2 * sr);
+  // Whatever stays fixed relative to the phone (direct path, hand, body) adds up coherently
+  // across the turn; room echoes do not. So the complex mean is exactly the part to remove.
+  const meanOf = (list) => {
+    const mr = new Float64Array(M), mi = new Float64Array(M);
+    for (const p of list) for (let i = 0; i < M; i++) { mr[i] += p.zr[i]; mi[i] += p.zi[i]; }
+    for (let i = 0; i < M; i++) { mr[i] /= list.length; mi[i] /= list.length; }
+    return { mr, mi };
+  };
+  let { mr, mi } = meanOf(pings);
+
+  // Within 25 cm of the phone there is only the phone and the hand, so a ping that differs
+  // there from the pings just before and after it was hit by an audio glitch. Leave those out.
+  // The comparison has to be with neighbours in time: against the mean of the whole scan, the
+  // slow drift of the grip made the first and last seconds of a turn look like glitches, and
+  // five real scans lost the 30–60° around the start direction that way.
+  const i0 = Math.ceil((0.03 * 2 * sr) / C), i1 = Math.floor((0.25 * 2 * sr) / C);
+  // The same number of neighbours on both sides, and their median rather than their mean:
+  // a steady drift then cancels exactly, and one glitched ping cannot taint the pings around it.
+  const near = pings.map((p, k) => {
+    const w = Math.max(1, Math.min(NEIGHBOURS, k, pings.length - 1 - k)), re = [], im = [];
+    for (let q = k - w; q <= k + w; q++) if (q !== k && q >= 0 && q < pings.length) { re.push(pings[q].zr); im.push(pings[q].zi); }
+    if (!re.length) return 0;
+    let e = 0;
+    for (let i = i0; i < i1; i++) {
+      const a = p.zr[i] - medianOf(re.map((z) => z[i])), c = p.zi[i] - medianOf(im.map((z) => z[i]));
+      e += a * a + c * c;
+    }
+    return e;
+  });
+  const limit = 4 * medianOf(near), good = pings.filter((p, k) => near[k] <= limit);
+  if (good.length < pings.length) ({ mr, mi } = meanOf(good));
+
+  const S = new Float32Array(NB * NR), cnt = new Uint16Array(NB);
+  for (const p of good) {
+    const b = binOf(p.h);
+    cnt[b]++;
+    for (let rb = 0; rb < NR; rb++) {
+      let mx = 0;
+      for (let k = 0, i = rb * RBIN; k < RBIN; k++, i++) {
+        const a = p.zr[i] - mr[i], c = p.zi[i] - mi[i], m = a * a + c * c;
+        if (m > mx) mx = m;
+      }
+      S[b * NR + rb] += Math.sqrt(mx);
+    }
+  }
+  for (let b = 0; b < NB; b++) if (cnt[b]) for (let rb = 0; rb < NR; rb++) S[b * NR + rb] /= cnt[b];
+  // What never changes during the turn: the user's own body, the floor, and sound that crossed
+  // the room between two facing walls. That last one gives the room's width with no guesswork.
+  const staticProfile = new Float32Array(NR);
+  for (let rb = 0; rb < NR; rb++) {
+    let mx = 0;
+    for (let k = 0, i = rb * RBIN; k < RBIN; k++, i++) { const m = mr[i] * mr[i] + mi[i] * mi[i]; if (m > mx) mx = m; }
+    staticProfile[rb] = Math.sqrt(mx);
+  }
+  const nearMedian = medianOf(near) || 1;
+  return { raw: S, cnt, NR, binM, rejected: pings.length - good.length, staticProfile, near: near.map((e) => +(e / nearMedian).toFixed(2)) };
+}
+
+// A measured distance typed by the user wins over the estimate; empty means estimate it.
+function rhoInput() {
+  const v = parseFloat($('rho').value);
+  return Number.isFinite(v) ? Math.min(1.3, Math.max(0.3, v)) : null;
+}
+
+function runRecon(raw, cnt, NR, binM, theta0, staticProfile) {
+  result = { ...reconstruct(raw, cnt, NB, NR, binM, +$('range').value, rhoInput(), staticProfile), raw, cnt, theta0, staticProfile };
+  showResult();
+  const metres = `⁦${result.rho.toFixed(2)} m⁩`;
+  if (result.rhoFixed) return `מרחק מהציר לפי מה שהוזן ${metres}`;
+  return result.span ? `מרחק מהציר לפי הד בין שני קירות ${metres}` : `מרחק משוער מהציר ${metres}`;
+}
+
+function compute(s) {
+  const proc = s.proc, { raw, cnt, NR, binM, rejected, staticProfile, near } = buildSinogram(s.pings, proc);
+  const rhoText = runRecon(raw, cnt, NR, binM, s.theta0, staticProfile);
+  const covered = Math.round((s.n / NB) * 100);
+  setStatus(`הסריקה הסתיימה: ${s.pings.length} שידורים, כיסוי ${covered}%, ${rhoText}.`);
+  if (!SIM) upload({ s, proc, rejected, staticProfile, near });
+}
+
+/* ---------- Results ---------- */
+
+function showResult() { drawMap(); drawSinogram(); listPeaks(); }
+
+function drawMap() {
+  const r = result, cv = $('map'), dpr = fitCanvas(cv), g = cv.getContext('2d');
+  const W = cv.width, c = W / 2, scale = (W / 2 - 6 * dpr) / r.rangeM; // px per metre
+  g.setTransform(1, 0, 0, 1, 0, 0);
+
+  const img = g.createImageData(W, W), dMin = (r.rho + 0.1) / r.binM;
+  for (let py = 0; py < W; py++) for (let px = 0; px < W; px++) {
+    const dx = (px - c) / scale, dy = (c - py) / scale, D = Math.hypot(dx, dy), d = Math.floor(D / r.binM);
+    let t = 0;
+    if (D <= r.rangeM && d >= dMin && d < r.NR) {
+      const phi = wrap(Math.atan2(dy, dx) + r.theta0 - Math.PI / 2);
+      t = (r.acc[Math.min(r.nPhi - 1, Math.floor((phi / TWO_PI) * r.nPhi)) * r.NR + d] - 0.2) / 0.8;
+    }
+    heat(t, img.data, (py * W + px) * 4);
+  }
+  g.putImageData(img, 0, 0);
+
+  g.font = `${11 * dpr}px system-ui, sans-serif`;
+  g.strokeStyle = 'rgba(255,255,255,0.22)'; g.fillStyle = 'rgba(255,255,255,0.6)'; g.lineWidth = dpr;
+  for (let m = 1; m <= r.rangeM; m++) {
+    g.beginPath(); g.arc(c, c, m * scale, 0, TWO_PI); g.stroke();
+    g.textAlign = 'left'; g.fillText(m + ' m', c + 4 * dpr, c - m * scale + 13 * dpr);
+  }
+  g.setLineDash([4 * dpr, 4 * dpr]);
+  g.beginPath(); g.arc(c, c, r.rho * scale, 0, TWO_PI); g.stroke(); // the circle the phone travelled
+  g.setLineDash([]);
+  g.fillStyle = '#fff';
+  g.beginPath(); g.arc(c, c, 4 * dpr, 0, TWO_PI); g.fill();
+
+  // Each surface is drawn only as wide as the stretch the scan actually bounced sound off.
+  const half = r.rho * Math.sin((RECON.WIN_DEG * Math.PI) / 180) * scale;
+  for (const p of r.peaks) {
+    const a = p.phi - r.theta0 + Math.PI / 2, x = c + p.D * Math.cos(a) * scale, y = c - p.D * Math.sin(a) * scale;
+    const tx = -Math.sin(a), ty = -Math.cos(a), sure = p.fraction >= RECON.SURE_FRACTION;
+    g.strokeStyle = sure ? 'rgba(120,220,255,0.95)' : 'rgba(120,220,255,0.55)';
+    g.lineWidth = (sure ? 3 : 1.75) * dpr;
+    g.setLineDash(sure ? [] : [5 * dpr, 4 * dpr]);
+    g.beginPath(); g.moveTo(x - tx * half, y - ty * half); g.lineTo(x + tx * half, y + ty * half); g.stroke();
+    g.setLineDash([]);
+    g.fillStyle = '#fff';
+    g.beginPath(); g.arc(x, y, 3.5 * dpr, 0, TWO_PI); g.fill();
+  }
+}
+
+function drawSinogram() {
+  const r = result, cv = $('sino');
+  $('sinoCard').hidden = false;
+  const dpr = fitCanvas(cv), g = cv.getContext('2d'), rows = Math.min(r.NR, Math.floor(r.rangeM / r.binM));
+  const off = document.createElement('canvas');
+  off.width = NB; off.height = rows;
+  const og = off.getContext('2d'), img = og.createImageData(NB, rows), b0 = binOf(r.theta0);
+  for (let x = 0; x < NB; x++) {
+    const b = (b0 + x) % NB;
+    for (let y = 0; y < rows; y++) {
+      const o = (y * NB + x) * 4;
+      if (r.ok[b]) heat(Math.log10(1 + r.snr[b * r.NR + (rows - 1 - y)]) / Math.log10(30), img.data, o);
+      else { img.data[o] = img.data[o + 1] = img.data[o + 2] = 38; img.data[o + 3] = 255; }
+    }
+  }
+  og.putImageData(img, 0, 0);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.imageSmoothingEnabled = true;
+  g.drawImage(off, 0, 0, cv.width, cv.height);
+
+  // The arcs the reconstruction settled on, so they can be compared with the data by eye.
+  const win = (RECON.WIN_DEG * Math.PI) / 180;
+  g.strokeStyle = 'rgba(120,220,255,0.9)'; g.lineWidth = 1.25 * dpr;
+  for (const p of r.peaks) {
+    g.beginPath();
+    let pen = false;
+    for (let px = 0; px < cv.width; px += 2) {
+      const theta = (b0 / NB) * TWO_PI + (px / cv.width) * TWO_PI;
+      const a = Math.atan2(Math.sin(theta - p.phi), Math.cos(theta - p.phi));
+      if (Math.abs(a) > win) { pen = false; continue; }
+      const y = (1 - (p.D - r.rho * Math.cos(a)) / (rows * r.binM)) * cv.height;
+      if (pen) g.lineTo(px, y); else { g.moveTo(px, y); pen = true; }
+    }
+    g.stroke();
+  }
+}
+
+function listPeaks() {
+  const r = result, ul = $('peaks');
+  ul.textContent = '';
+  if (!r.peaks.length) {
+    const li = document.createElement('li');
+    li.textContent = 'לא נמצאו משטחים ברורים.';
+    ul.append(li);
+    return;
+  }
+  for (const p of r.peaks) {
+    let rel = wrap(p.phi - r.theta0) * (180 / Math.PI);
+    if (rel > 180) rel -= 360;
+    const dir = Math.abs(rel) < 8 ? 'ישר קדימה' : Math.abs(rel) > 172 ? 'מאחור'
+      : `${Math.round(Math.abs(rel))}° ${rel > 0 ? 'שמאלה' : 'ימינה'}`;
+    const li = document.createElement('li'), a = document.createElement('span'), b = document.createElement('span');
+    a.textContent = `${p.D.toFixed(2)} מ׳ · ${dir}`;
+    b.textContent = `נשמע ב־${Math.round(p.fraction * 100)}% מהקשת`;
+    li.append(a, b);
+    ul.append(li);
+  }
+  if (r.span) {
+    const li = document.createElement('li'), a = document.createElement('span'), b = document.createElement('span');
+    a.textContent = `${r.span.span.toFixed(2)} מ׳ · מקיר לקיר`;
+    b.textContent = 'הד קבוע בין שני קירות מקבילים';
+    li.append(a, b);
+    ul.append(li);
+  }
+}
+
+function toBase64(f32) {
+  const u = new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength);
+  let str = '';
+  for (let i = 0; i < u.length; i += 0x8000) str += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(str);
+}
+
+// Send the scan to the Mac so it can be analysed there (tools/analyze.mjs reads this format).
+async function upload({ s, proc, rejected, staticProfile, near }) {
+  const r = result;
+  const body = {
+    type: 'scan', timestamp: new Date().toISOString(),
+    band: $('band').value, speaker: +$('speaker').value,
+    pings: s.pings.length, rejectedPings: rejected, resyncs: proc.resyncs, directGainDb: 20 * Math.log10(proc.directGain),
+    NB, NR: r.NR, binM: r.binM, theta0: s.theta0, rho: r.rho, rhoArc: r.rhoArc, span: r.span, standing: r.standing, rhoFixed: r.rhoFixed, rhoCurve: r.rhoCurve,
+    headings: s.pings.map((p) => +p.h.toFixed(4)),
+    near, // per ping: how far its first 25 cm differ from its neighbours in time, 1 = typical
+    peaks: r.peaks.map((p) => ({ phi: p.phi, D: p.D, fraction: p.fraction })),
+    counts: Array.from(r.cnt),
+    staticProfile: Array.from(staticProfile, (v) => +v.toExponential(3)),
+    sinogramFloat32Base64: toBase64(r.raw), // NB × NR mean amplitudes
+  };
+  try {
+    const res = await fetch('/report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (res.ok) setStatus($('status').textContent + ' הנתונים נשמרו במחשב.');
+  } catch {}
+}
+
+/* ---------- Controls ---------- */
+
+function stopSources() {
+  audio?.stop(); audio = null;
+  try { sensor?.stop(); } catch {}
+  sensor = null;
+  wakeLock?.release().catch(() => {});
+  wakeLock = null;
+  $('toggle').textContent = 'התחל סריקה';
+}
+
+function finish() {
+  const s = scan;
+  scan = null;
+  stopSources();
+  if (!s || s.pings.length < 30) { setStatus('אין מספיק נתונים לחישוב. נסה שוב וסובב סיבוב שלם.', true); return; }
+  setStatus('מחשב…');
+  setTimeout(() => {
+    try { compute(s); }
+    catch (e) { setStatus(`החישוב נכשל: ${e?.message ?? e}`, true); }
+  }, 50);
+}
+
+async function start() {
+  result = null;
+  hist.length = 0;
+  $('peaks').textContent = '';
+  $('sinoCard').hidden = true;
+  scan = { pings: [], covered: new Uint8Array(NB), n: 0, theta0: null, proc: null, startAt: SIM ? 0 : performance.now() + LEAD_IN_MS };
+  setStatus('מתחיל…');
+  const opts = { N: 4096, band: $('band').value, channel: +$('speaker').value, onProfile };
+  if (SIM) audio = startSim({ ...opts, echoes: simRoom, tickMs: 20 });
+  else { sensor = startOrientation(); audio = await startAudio(opts); }
+  $('toggle').textContent = 'סיים וחשב';
+  try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
+}
+
+$('toggle').addEventListener('click', async () => {
+  $('toggle').disabled = true;
+  try {
+    if (scan) finish(); else await start();
+  } catch (e) {
+    scan = null;
+    stopSources();
+    setStatus(`לא הצלחתי להתחיל: ${e?.name ?? 'Error'} – ${e?.message ?? e}`, true);
+  } finally {
+    $('toggle').disabled = false;
+  }
+});
+// Map radius and arm length only affect the reconstruction, so redo it from the stored scan.
+for (const id of ['range', 'rho']) {
+  $(id).addEventListener('change', () => {
+    if (!result) return;
+    const r = result;
+    setStatus(`חושב מחדש: ${runRecon(r.raw, r.cnt, r.NR, r.binM, r.theta0, r.staticProfile)}.`);
+  });
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Surround – כיול מרחק</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #14171c; --muted: #5d6673; --line: #dfe3e8;
+    --accent: #1f5fd1; --warn: #a15c00; --trace: #1f5fd1; --mark: #d1561f; --ok: #1d7a46;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101216; --card: #191c22; --ink: #eceef2; --muted: #98a1ae; --line: #2a2f38;
+      --accent: #6ea0ff; --warn: #e2a13c; --trace: #6ea0ff; --mark: #ff9a66; --ok: #5fce8f;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  p.lead { color: var(--muted); margin: 0 0 16px; }
+  a { color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+          padding: 14px 16px; margin: 0 0 14px; }
+  .cap { font-size: 13px; color: var(--muted); margin: 0 0 6px; }
+  .big { font-size: 40px; font-weight: 700; line-height: 1.1; direction: ltr; text-align: center;
+         font-variant-numeric: tabular-nums; margin: 2px 0 8px; }
+  .slide { display: flex; align-items: center; gap: 10px; direction: ltr; }
+  .slide input[type=range] { flex: 1; min-width: 0; height: 36px; accent-color: var(--accent); }
+  .slide button { width: 48px; height: 48px; padding: 0; font-size: 24px; flex: none; }
+  .row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .row output { font-weight: 600; direction: ltr; font-variant-numeric: tabular-nums; }
+  .controls { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; }
+  .controls label { display: flex; flex-direction: column; gap: 3px; font-size: 13px; color: var(--muted); }
+  .controls label.wide { grid-column: 1 / -1; }
+  select, input[type=text] { font: inherit; padding: 8px; border-radius: 8px; border: 1px solid var(--line);
+           background: var(--card); color: var(--ink); width: 100%; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 10px; padding: 12px 18px;
+           background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--line); }
+  button:disabled { opacity: .45; cursor: default; }
+  #zero { width: 100%; margin-top: 4px; }
+  #measure { width: 100%; padding: 22px 18px; font-size: 22px; border-radius: 14px; }
+  #status { min-height: 24px; margin: 10px 0; color: var(--muted); font-size: 14px; }
+  #status.warn { color: var(--warn); }
+  canvas { width: 100%; height: 200px; display: block; }
+  .readout { display: flex; align-items: baseline; gap: 12px; direction: ltr; font-variant-numeric: tabular-nums; }
+  #est { font-size: 28px; font-weight: 700; white-space: nowrap; }
+  #estNote { color: var(--muted); font-size: 14px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: start; padding: 6px 4px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; font-size: 13px; }
+  td.num { direction: ltr; text-align: end; }
+  tr.void td { text-decoration: line-through; color: var(--muted); }
+  .saved { color: var(--ok); } .failed { color: var(--warn); }
+  .tablefoot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 10px; }
+  ol { margin: 0; padding-inline-start: 20px; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 14px; }
+  details[open] summary { margin-bottom: 10px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>כיול מרחק</h1>
+  <p class="lead">כל לחיצה היא מדידה אחת, שנשמרת במחשב יחד עם המרחק האמיתי שהזנת. · <a href="sonar.html">מד הדים</a> · <a href="./">בדיקת יכולות</a></p>
+
+  <div class="card">
+    <p class="cap">המרחק מתחתית הטלפון עד הקיר, לאורך הכיוון שאליו הטלפון מצביע</p>
+    <div class="big" id="distOut">1.00 m</div>
+    <div class="slide">
+      <button id="minus" class="secondary" aria-label="5 סנטימטר פחות">−</button>
+      <input id="dist" type="range" min="0.1" max="6" step="0.05" value="1" aria-label="מרחק אמיתי במטרים">
+      <button id="plus" class="secondary" aria-label="5 סנטימטר יותר">+</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="row"><span class="cap">זווית הטלפון מהניצב לקיר, מהחיישן</span><output id="incOut">–</output></div>
+    <p class="cap" id="orientDetail">מחכה לחיישן הכיוון…</p>
+    <button id="zero" class="secondary">איפוס: התחתית פונה ישר אל הקיר</button>
+  </div>
+
+  <button id="measure">מדוד ושמור</button>
+  <div id="status" role="status"></div>
+
+  <div class="card" id="resultCard" hidden>
+    <p class="cap">המדידה האחרונה: הקו הכתום הוא המרחק הצפוי (המרחק הקצר ביותר לקיר, לפי מה שהזנת והזווית), הנקודה היא ההד הברור הקרוב ביותר.</p>
+    <div class="readout"><span id="est">–</span><span id="estNote" dir="rtl"></span></div>
+    <canvas id="plot" dir="ltr"></canvas>
+  </div>
+
+  <div class="card" id="listCard" hidden>
+    <table>
+      <thead><tr><th>#</th><th>הוזן</th><th>זווית</th><th>צפוי</th><th>נמדד</th><th>הפרש</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div class="tablefoot">
+      <span class="cap" id="count"></span>
+      <button id="void" class="secondary" disabled>פסול את האחרונה</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <details>
+      <summary>הגדרות</summary>
+      <div class="controls">
+        <label>תחום תדרים
+          <select id="band">
+            <option value="mid">10–18 kHz (חזק, נשמע)</option>
+            <option value="high">16–22 kHz (שקט, חלש יותר)</option>
+            <option value="wide">3–19 kHz (רחב, רועש)</option>
+          </select>
+        </label>
+        <label>רמקול
+          <select id="speaker">
+            <option value="1">R – החזק (כנראה התחתון)</option>
+            <option value="0">L – כנראה האפרכסת</option>
+          </select>
+        </label>
+        <label class="wide">הערה שתישמר עם המדידות הבאות (למשל: קיר, דלת, וילון)
+          <input id="note" type="text" maxlength="60" autocomplete="off">
+        </label>
+      </div>
+    </details>
+  </div>
+
+  <div class="card">
+    <ol>
+      <li>עוצמת מדיה 70% ומעלה, ואותה עוצמה בכל המדידות.</li>
+      <li>עומדים מול קיר, מודדים בסרט מדידה מתחתית הטלפון עד הקיר לאורך הכיוון שאליו הטלפון מצביע, ומזיזים את הסליידר למרחק הזה.</li>
+      <li>מכוונים את התחתית ישר אל הקיר ולוחצים "איפוס". מעכשיו הזווית נמדדת לבד. כדאי לאפס שוב אחרי שזזים למקום אחר או כל כמה דקות.</li>
+      <li>מסובבים או מטים את הטלפון לזווית שרוצים לבדוק, לוחצים "מדוד ושמור" ומחזיקים יציב כשתי שניות, עד הרטט.</li>
+      <li>אם הוזן מרחק שגוי, "פסול את האחרונה" מסמן אותה כך שלא תיכנס לחישוב.</li>
+    </ol>
+  </div>
+</main>
+
+<script src="fft.js"></script>
+<script src="core.js"></script>
+<script>
+'use strict';
+const N = 4096;             // ping period in samples: 12 pings a second
+const SETTLE = 6;           // pings thrown away while the hand settles after the tap
+const PINGS = 16;           // pings kept per measurement
+const TIMEOUT_MS = 8000;
+const MIN_ECHO_M = 0.25;    // closer than this the phone and the hand drown everything (up to −21 dB measured)
+const MAX_ECHO_M = 5;
+const NOISE_FROM_M = 6;     // nothing useful comes back from this far: what is there is the noise level
+const SNR_DB = 10;          // an echo must stand this far above the noise
+const NEAR_DB = 8;          // and come within this of the strongest echo, once distance is compensated
+const SPAN_DB = 60;
+
+const $ = (id) => document.getElementById(id);
+const setStatus = (t, warn = false) => { $('status').textContent = t; $('status').classList.toggle('warn', warn); };
+
+const done = [];            // this session's measurements, newest last
+let busy = false, sensor = null, wakeLock = null;
+let zeroDir = null;       // { x, y, at }: the horizontal direction that faces the wall squarely
+const poses = [];         // recent orientation readings, newest last
+
+/* ---------- Inputs ---------- */
+
+function showInputs() {
+  $('distOut').textContent = (+$('dist').value).toFixed(2) + ' m';
+}
+function nudge(by) {
+  const el = $('dist'), v = Math.round((+el.value + by) * 100) / 100;
+  el.value = Math.min(+el.max, Math.max(+el.min, v));
+  showInputs();
+}
+$('dist').addEventListener('input', showInputs);
+$('minus').addEventListener('click', () => nudge(-0.05));
+$('plus').addEventListener('click', () => nudge(0.05));
+
+/* ---------- One measurement ---------- */
+
+/* ---------- Orientation ---------- */
+
+const DEG = 180 / Math.PI;
+const POSE_KEEP_MS = 5000;
+const FLAT_ENOUGH_DEG = 30;   // zeroing needs the bottom edge roughly level, or it has no heading
+
+// The quaternion turns device axes into world axes (z up). The speaker is in the bottom edge,
+// device −Y; the screen faces device +Z.
+function onQuaternion(q) {
+  const [x, y, z, w] = q, now = performance.now();
+  poses.push({
+    t: now, q: Array.from(q),
+    v: [-2 * (x * y - w * z), -(1 - 2 * (x * x + z * z)), -2 * (y * z + w * x)],   // where the bottom points
+    screenUp: 1 - 2 * (x * x + y * y),                                             // z of the screen normal
+  });
+  while (poses.length && now - poses[0].t > POSE_KEEP_MS) poses.shift();
+  showPose();
+}
+
+function startOrientation() {
+  if (sensor) return;
+  if (SIM) {                 // a slow sweep, so the display and the saved fields can be checked
+    sensor = setInterval(() => {
+      const t = performance.now() / 1000, yaw = 0.6 * Math.sin(t / 3), pitch = -0.35;
+      const cy = Math.cos(yaw / 2), sy = Math.sin(yaw / 2), cp = Math.cos(pitch / 2), sp = Math.sin(pitch / 2);
+      onQuaternion([cy * sp, sy * sp, sy * cp, cy * cp]);    // yaw about z, then pitch about device x
+    }, 50);
+    return;
+  }
+  if (!('RelativeOrientationSensor' in window)) return;
+  try {
+    const s = new RelativeOrientationSensor({ frequency: 30, referenceFrame: 'device' });
+    s.onreading = () => onQuaternion(s.quaternion);
+    s.onerror = () => { sensor = null; };
+    s.start();
+    sensor = s;
+  } catch { sensor = null; }
+}
+
+// Angles of one pointing direction: tilt above the horizon, turn away from the zeroed direction
+// (left is positive) and the angle between the bottom edge and the wall's normal.
+function anglesOf(v) {
+  const out = { pitchDeg: Math.asin(Math.max(-1, Math.min(1, v[2]))) * DEG, yawDeg: null, incidenceDeg: null };
+  if (zeroDir) {
+    const dot = v[0] * zeroDir.x + v[1] * zeroDir.y;
+    out.yawDeg = Math.atan2(zeroDir.x * v[1] - zeroDir.y * v[0], dot) * DEG;
+    out.incidenceDeg = Math.acos(Math.max(-1, Math.min(1, dot))) * DEG;
+  }
+  return out;
+}
+
+// The pose over the last `ms` milliseconds: mean direction, and how far the phone strayed from it.
+function poseOver(ms) {
+  const now = performance.now(), list = poses.filter((p) => now - p.t <= ms);
+  if (!list.length) return null;
+  const v = [0, 0, 0];
+  let screenUp = 0;
+  for (const p of list) { v[0] += p.v[0]; v[1] += p.v[1]; v[2] += p.v[2]; screenUp += p.screenUp; }
+  const len = Math.hypot(v[0], v[1], v[2]) || 1;
+  v[0] /= len; v[1] /= len; v[2] /= len;
+  let spread = 0;
+  for (const p of list) spread = Math.max(spread, Math.acos(Math.min(1, p.v[0] * v[0] + p.v[1] * v[1] + p.v[2] * v[2])) * DEG);
+  return {
+    ...anglesOf(v), spreadDeg: spread, samples: list.length,
+    screenUpDeg: Math.asin(Math.max(-1, Math.min(1, screenUp / list.length))) * DEG,   // 90 = screen to the ceiling
+    zeroAgeSec: zeroDir ? (now - zeroDir.at) / 1000 : null,
+    quaternion: list[list.length - 1].q,
+  };
+}
+
+let poseShownAt = 0;
+function showPose() {
+  const now = performance.now();
+  if (now - poseShownAt < 100) return;
+  poseShownAt = now;
+  const a = anglesOf(poses[poses.length - 1].v), deg = (v) => `\u2066${Math.round(v)}°\u2069`;
+  const tilt = Math.abs(a.pitchDeg) < 0.5 ? 'ישר' : `${deg(Math.abs(a.pitchDeg))} ${a.pitchDeg > 0 ? 'למעלה' : 'למטה'}`;
+  if (a.incidenceDeg == null) {
+    $('incOut').textContent = '–';
+    $('orientDetail').textContent = `הטיה ${tilt} · הסיבוב יימדד אחרי איפוס`;
+  } else {
+    const turn = Math.abs(a.yawDeg) < 0.5 ? 'ישר' : `${deg(Math.abs(a.yawDeg))} ${a.yawDeg > 0 ? 'שמאלה' : 'ימינה'}`;
+    $('incOut').textContent = Math.round(a.incidenceDeg) + '°';
+    $('orientDetail').textContent = `הטיה ${tilt} · סיבוב ${turn}`;
+  }
+}
+
+$('zero').addEventListener('click', () => {
+  startOrientation();
+  const p = poseOver(300);
+  if (!p) return setStatus('אין קריאה מחיישן הכיוון, אז אי אפשר לאפס.', true);
+  if (Math.abs(p.pitchDeg) > FLAT_ENOUGH_DEG) return setStatus('לאיפוס צריך להחזיק את הטלפון בערך אופקי, כשהתחתית פונה אל הקיר.', true);
+  const last = poses[poses.length - 1].v, h = Math.hypot(last[0], last[1]);
+  zeroDir = { x: last[0] / h, y: last[1] / h, at: performance.now() };
+  poseShownAt = 0;
+  showPose();
+  setStatus('אופס: הכיוון הזה הוא ניצב לקיר.');
+});
+
+// Measured on a real wall: the phone hears the shortest way to the wall, not the way it points
+// (3 tilted measurements, within 5 cm). So with the distance entered along the phone's own
+// direction, the echo belongs at that distance times the cosine of the angle from the normal.
+// Without zeroing only the tilt is known, and the phone is taken to face the wall otherwise.
+function expectedOf(trueM, pose) {
+  const angle = pose ? pose.incidenceDeg ?? Math.abs(pose.pitchDeg) : 0;
+  return trueM * Math.cos(angle / DEG);
+}
+
+// Pings for a moment and resolves with the kept echo profiles.
+function capture(opts, simEchoes) {
+  return new Promise((resolve, reject) => {
+    let audio = null, seen = 0, finished = false;
+    const kept = [];
+    const end = (err, value) => {
+      if (finished) return;
+      finished = true;
+      clearTimeout(timer);
+      audio?.stop();
+      err ? reject(err) : resolve(value);
+    };
+    const timer = setTimeout(() => end(new Error('לא התקבלו מספיק שידורים')), TIMEOUT_MS);
+    const onProfile = (proc, prof) => {
+      if (finished) return;
+      if (prof.resynced) { seen = 0; kept.length = 0; }    // the audio hiccuped: start over
+      if (++seen <= SETTLE) return;
+      kept.push({ zr: Float32Array.from(prof.zr), zi: Float32Array.from(prof.zi) });
+      setStatus(`מודד… ${kept.length}/${PINGS}`);
+      if (kept.length >= PINGS) end(null, { proc, pings: kept });
+    };
+    const begin = SIM
+      ? Promise.resolve(startSim({ ...opts, onProfile, echoes: simEchoes }))
+      : startAudio({ ...opts, onProfile });
+    begin.then((a) => { audio = a; if (finished) a.stop(); }, (e) => end(e));
+  });
+}
+
+// Mean echo power per sample over the kept pings (the hand shakes too much between pings to
+// add them coherently), then the nearest clear echo: the first peak that stands above the
+// noise and is not much weaker than the strongest one after compensating for distance.
+// "Strongest" alone picked far-away noise or a second bounce in 6 of the first 14 real
+// measurements; "nearest clear" is also what a cane should report.
+function summarise(proc, pings) {
+  const M = proc.M, sr = proc.sr, binM = C / (2 * sr), pow = new Float64Array(M);
+  for (const p of pings) for (let i = 0; i < M; i++) pow[i] += p.zr[i] * p.zr[i] + p.zi[i] * p.zi[i];
+  const raw = new Float32Array(M), db = new Float32Array(M);
+  for (let i = 0; i < M; i++) {
+    raw[i] = 10 * Math.log10(pow[i] / pings.length + 1e-16);
+    db[i] = raw[i] + 20 * Math.log10(Math.max(0.05, i * binM));       // spreading loss, re 1 m
+  }
+  const tail = Array.from(raw.subarray(Math.min(M - 1, Math.floor(NOISE_FROM_M / binM)))).sort((a, b) => a - b);
+  const noiseDb = tail[tail.length >> 1];
+
+  const cand = [];
+  for (let i = Math.ceil(MIN_ECHO_M / binM); i < Math.min(M - 1, MAX_ECHO_M / binM); i++) {
+    if (raw[i] > raw[i - 1] && raw[i] >= raw[i + 1] && raw[i] >= noiseDb + SNR_DB) cand.push(i);
+  }
+  if (!cand.length) return { db, noiseDb, estimateM: null, estimateDb: null };
+  const top = Math.max(...cand.map((i) => db[i])), best = cand.find((i) => db[i] >= top - NEAR_DB);
+  const l = raw[best - 1], r = raw[best + 1], den = l - 2 * raw[best] + r;
+  return { db, noiseDb, estimateM: (best + (den < 0 ? (0.5 * (l - r)) / den : 0)) * binM, estimateDb: raw[best] };
+}
+
+function toBase64(f32) {
+  const u = new Uint8Array(f32.buffer, f32.byteOffset, f32.byteLength);
+  let str = '';
+  for (let i = 0; i < u.length; i += 0x8000) str += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(str);
+}
+
+async function post(body) {
+  const res = await fetch('/report', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error('HTTP ' + res.status);
+  return (await res.json()).name;
+}
+
+async function measure() {
+  const trueM = +$('dist').value, note = $('note').value.trim();
+  const band = $('band').value, speaker = +$('speaker').value;
+  startOrientation();
+  try { wakeLock ??= await navigator.wakeLock?.request('screen'); } catch {}
+  setStatus('מתחיל… להחזיק יציב');
+  const simPose = poseOver(300);
+
+  const { proc, pings } = await capture({ N, band, channel: speaker },
+    () => { const d = expectedOf(trueM, simPose); return [[d, 0.004 / d], [d + 1.3, 0.0005], [0.15, 0.01]]; });
+  const pose = poseOver((PINGS * N * 1000) / proc.sr);    // while the kept pings were recorded
+  navigator.vibrate?.(80);
+  const sum = summarise(proc, pings), M = proc.M, expectedM = expectedOf(trueM, SIM ? simPose : pose);
+
+  const m = {
+    id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+    trueM, pose, expectedM, estimateM: sum.estimateM, saved: null, voided: false,
+  };
+  done.push(m);
+  drawPlot(sum.db, proc, expectedM, sum.estimateM);
+  $('est').textContent = sum.estimateM == null ? '–' : sum.estimateM.toFixed(2) + ' m';
+  $('estNote').textContent = sum.estimateM == null ? 'לא נמצא הד ברור'
+    : `ההד הברור הקרוב ביותר · הפרש \u2066${signed(sum.estimateM - expectedM)} m\u2069`;
+  $('resultCard').hidden = false;
+  listRows();
+
+  // Every kept ping in full, so any estimator can be tried on it later:
+  // per ping, M real parts followed by M imaginary parts, relative to the direct path.
+  const all = new Float32Array(pings.length * 2 * M);
+  pings.forEach((p, k) => { all.set(p.zr.subarray(0, M), k * 2 * M); all.set(p.zi.subarray(0, M), k * 2 * M + M); });
+  setStatus('שומר…');
+  try {
+    const body = {
+      type: 'cal', id: m.id, timestamp: new Date().toISOString(),
+      trueM, trueAlong: 'phone-axis', expectedM, note, band, speaker,
+      sampleRate: proc.sr, N, M, chirpSec: CHIRP_SEC, speedOfSound: C, pings: pings.length,
+      directGainDb: 20 * Math.log10(proc.directGain), inputPeak: proc.inputPeak, resyncs: proc.resyncs,
+      // From the orientation sensor, averaged over the measurement. yaw and incidence are
+      // relative to the direction the user zeroed on, and null if they never did.
+      pitchDeg: pose?.pitchDeg ?? null, yawDeg: pose?.yawDeg ?? null, incidenceDeg: pose?.incidenceDeg ?? null,
+      screenUpDeg: pose?.screenUpDeg ?? null, poseSpreadDeg: pose?.spreadDeg ?? null, poseSamples: pose?.samples ?? 0,
+      zeroAgeSec: pose?.zeroAgeSec ?? null, quaternion: pose?.quaternion ?? null,
+      estimateM: sum.estimateM, estimateDb: sum.estimateDb, noiseDb: sum.noiseDb,
+      profilesFloat32Base64: toBase64(all),
+    };
+    if (SIM) { m.saved = 'sim'; window.lastBody = body; setStatus('סימולציה: המדידה לא נשלחה למחשב.'); listRows(); return; }
+    m.saved = await post(body);
+    const clip = proc.inputPeak >= 0.98;
+    const moved = pose && pose.spreadDeg > 5;
+    setStatus(clip ? 'נשמר, אבל המיקרופון היה ברוויה – כדאי להנמיך את העוצמה ולמדוד שוב.'
+      : moved ? `נשמר, אבל הטלפון זז \u2066${Math.round(pose.spreadDeg)}°\u2069 בזמן המדידה.`
+      : !pose ? 'נשמר במחשב, בלי זווית: אין קריאה מחיישן הכיוון.'
+      : pose.incidenceDeg == null ? 'נשמר במחשב. הכיוון לא אופס, אז נשמרה רק ההטיה.'
+      : 'נשמר במחשב.', clip || moved || !pose);
+  } catch (e) {
+    m.saved = false;
+    setStatus(`המדידה לא נשמרה במחשב (${e?.message ?? e}).`, true);
+  }
+  listRows();
+}
+
+/* ---------- Display ---------- */
+
+const signed = (v) => (Math.abs(v) < 0.005 ? '' : v > 0 ? '+' : '−') + Math.abs(v).toFixed(2);
+
+function drawPlot(db, proc, trueM, estM) {
+  const cv = $('plot'), dpr = fitCanvas(cv), g = cv.getContext('2d');
+  const PAD = { l: 34, r: 6, t: 6, b: 18 };
+  const W = cv.width / dpr, H = cv.height / dpr, pw = W - PAD.l - PAD.r, ph = H - PAD.t - PAD.b;
+  const css = getComputedStyle(document.documentElement), col = (v) => css.getPropertyValue(v).trim();
+  const rangeM = Math.min(MAX_RANGE_M, Math.max(2, Math.ceil(Math.max(trueM, estM ?? 0) + 1)));
+  const n = Math.min(proc.M, Math.floor((rangeM * 2 * proc.sr) / C)), iMin = Math.ceil((MIN_ECHO_M * 2 * proc.sr) / C);
+  let top = -Infinity;
+  for (let i = iMin; i < n; i++) if (db[i] > top) top = db[i];
+  const hi = top + 6, lo = hi - SPAN_DB;
+  const X = (m) => PAD.l + (m / rangeM) * pw;
+  const Y = (v) => PAD.t + ((hi - Math.min(hi, Math.max(lo, v))) / (hi - lo)) * ph;
+
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  g.font = '11px system-ui, sans-serif'; g.lineWidth = 1;
+  g.strokeStyle = col('--line'); g.fillStyle = col('--muted');
+  for (let v = Math.ceil(lo / 20) * 20; v <= hi; v += 20) {
+    g.beginPath(); g.moveTo(PAD.l, Y(v)); g.lineTo(W - PAD.r, Y(v)); g.stroke();
+    g.textAlign = 'right'; g.fillText(String(v), PAD.l - 4, Y(v) + 4);
+  }
+  const step = rangeM <= 2 ? 0.25 : rangeM <= 4 ? 0.5 : 1;
+  for (let m = 0; m <= rangeM + 1e-9; m += step) {
+    g.beginPath(); g.moveTo(X(m), PAD.t); g.lineTo(X(m), PAD.t + ph); g.stroke();
+    g.textAlign = m === 0 ? 'left' : m >= rangeM - 1e-9 ? 'right' : 'center';
+    g.fillText(m + (m >= rangeM - 1e-9 ? ' m' : ''), X(m), H - 4);
+  }
+
+  g.strokeStyle = col('--mark'); g.lineWidth = 1.5; g.setLineDash([5, 4]);
+  g.beginPath(); g.moveTo(X(trueM), PAD.t); g.lineTo(X(trueM), PAD.t + ph); g.stroke();
+  g.setLineDash([]);
+
+  const cols = Math.max(1, Math.floor(pw));
+  g.strokeStyle = col('--trace'); g.lineWidth = 1.75; g.beginPath();
+  for (let x = 0; x < cols; x++) {
+    const i0 = Math.floor((x / cols) * n), i1 = Math.max(i0 + 1, Math.floor(((x + 1) / cols) * n));
+    let m = -Infinity;
+    for (let i = i0; i < i1 && i < n; i++) if (db[i] > m) m = db[i];
+    x ? g.lineTo(PAD.l + x, Y(m)) : g.moveTo(PAD.l + x, Y(m));
+  }
+  g.stroke();
+
+  if (estM != null && estM <= rangeM) {
+    const i = Math.round((estM * 2 * proc.sr) / C);
+    g.fillStyle = col('--mark');
+    g.beginPath(); g.arc(X(estM), Y(db[i]), 4, 0, 2 * Math.PI); g.fill();
+  }
+}
+
+// The angle from the wall's normal has no sign, so an arrow says which way the phone was tilted.
+// Without zeroing only the tilt is known, shown in brackets.
+function angleText(pose) {
+  if (!pose) return '–';
+  const tilt = Math.abs(pose.pitchDeg) < 3 ? '' : pose.pitchDeg < 0 ? ' ↓' : ' ↑';
+  return pose.incidenceDeg != null ? Math.round(pose.incidenceDeg) + '°' + tilt : `(${Math.round(Math.abs(pose.pitchDeg))}°${tilt})`;
+}
+
+function listRows() {
+  const body = $('rows');
+  body.textContent = '';
+  done.forEach((m, k) => {
+    const tr = document.createElement('tr');
+    if (m.voided) tr.className = 'void';
+    const cell = (text, cls) => { const td = document.createElement('td'); td.textContent = text; if (cls) td.className = cls; tr.append(td); };
+    cell(String(k + 1));
+    cell(m.trueM.toFixed(2), 'num');
+    cell(angleText(m.pose), 'num');
+    cell(m.expectedM.toFixed(2), 'num');
+    cell(m.estimateM == null ? '–' : m.estimateM.toFixed(2), 'num');
+    cell(m.estimateM == null ? '–' : signed(m.estimateM - m.expectedM), 'num');
+    cell(m.voided ? 'נפסלה' : m.saved === null ? '…' : m.saved === 'sim' ? 'סימ׳' : m.saved ? '✓' : 'נכשל',
+      m.voided ? '' : m.saved === false ? 'failed' : m.saved ? 'saved' : '');
+    body.prepend(tr);
+  });
+  const valid = done.filter((m) => !m.voided).length;
+  $('count').textContent = `${valid} מדידות תקפות`;
+  $('listCard').hidden = !done.length;
+  const last = done[done.length - 1];
+  $('void').disabled = busy || !last || last.voided || last.saved === null;
+}
+
+/* ---------- Buttons ---------- */
+
+$('measure').addEventListener('click', async () => {
+  if (busy) return;
+  busy = true;
+  $('measure').disabled = $('void').disabled = true;
+  try {
+    await measure();
+  } catch (e) {
+    setStatus(`המדידה נכשלה: ${e?.name && e.name !== 'Error' ? e.name + ' – ' : ''}${e?.message ?? e}`, true);
+  } finally {
+    busy = false;
+    $('measure').disabled = false;
+    listRows();
+  }
+});
+
+// Nothing is deleted on the Mac: a second small record says which measurement to leave out.
+$('void').addEventListener('click', async () => {
+  const last = done[done.length - 1];
+  if (!last || last.voided) return;
+  $('void').disabled = true;
+  try {
+    if (last.saved && last.saved !== 'sim') await post({ type: 'calvoid', id: last.id, timestamp: new Date().toISOString() });
+    last.voided = true;
+    setStatus('המדידה האחרונה סומנה כפסולה.');
+  } catch (e) {
+    setStatus(`לא הצלחתי לסמן כפסולה (${e?.message ?? e}).`, true);
+  }
+  listRows();
+});
+
+showInputs();
+startOrientation();
+if (!sensor) $('orientDetail').textContent = 'אין חיישן כיוון בדפדפן הזה, אז הזווית לא תישמר.';
+</script>
+</body>
+</html>
