@@ -1,6 +1,6 @@
 # Implementation Plan: Measurement Infrastructure and Band Probe
 
-Dec 9, 2026 · Ziv · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+Dec 9, 2026 · Ziv Perry and Claude (Anthropic) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 
 This plan turns software work items 1–6 of the [research plan](research-plan.md) into six milestones, each with a check that proves it works. Together they deliver Gate G0 and every tool that Phase 1 needs. The detector, the floor tracker, the haptics and the aid itself (work items 7–11) are planned after Gate G1, because the chosen band and signal decide their design.
 

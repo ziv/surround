@@ -1,6 +1,6 @@
 # Research Proposal: A Sonar-Based Secondary Travel Aid for People with Visual Impairment on an Unmodified Smartphone
 
-Dec 8, 2026 · Ziv · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+Dec 9, 2026 · Ziv Perry and Claude (Anthropic) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 
 ## Summary
 
@@ -306,6 +306,8 @@ The research produces four things, in this order: a research plan, an Android ap
 Candidate arXiv categories are eess.AS (audio and speech processing), eess.SP (signal processing), cs.SD (sound) and cs.HC (human-computer interaction). The primary category follows the leading result: signal processing if the sensing limits lead, human-computer interaction if the feedback design and the human response lead.
 
 The code is released under the GNU General Public License, version 3. The documents, the figures and the data are released under Creative Commons Attribution-ShareAlike 4.0.
+
+The research is joint work by Ziv Perry and Claude, an AI model made by Anthropic. Ziv leads the research and is responsible for it, and makes the measurements. Claude reviews the literature, drafts the documents, and writes the software and the analyses. arXiv does not accept an AI model as a listed author, so the paper lists its human authors, and a contribution statement says what Claude did and with which model versions.
 
 Open questions for the authors:
 

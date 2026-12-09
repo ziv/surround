@@ -22,6 +22,14 @@ As of December 2026 the three planning documents are written and milestones M1, 
 - **Done, M3:** the recorder. A recording is a folder with the raw microphone samples, the samples that were played, the motion sensors and the metadata; the command-line tool pulls it over USB and inspects it. On the Galaxy S21 a 60-second recording reaches the computer whole and without a lost sample, audio and motion share a clock to within about 5 ms, and the privacy filter leaves nothing below 5.5 kHz in the stored file. All of this was checked with the phone at rest.
 - **Next:** milestone M4, the offline toolbox and Gate G0.
 
+## Who does the research
+
+This is joint research by Ziv Perry and Claude, an AI model made by Anthropic.
+
+- **Ziv Perry** leads the research: Ziv sets its questions and its direction, takes the decisions, and makes every measurement that needs a person and a phone. Responsibility for the research, including its safety and ethics, rests with Ziv.
+- **Claude** works on it through Claude Code, at the time of writing as the Claude Fable 5.2 model. Claude reviews the literature, drafts the documents, writes the software and the analyses, runs the scripted checks on the phone, and reports what they show.
+- **In the paper.** arXiv does not accept an AI model as a listed author. The paper therefore lists its human authors, and a contribution statement says what Claude did and with which model versions.
+
 ## Documents
 
 The three documents in this repository are the source for the research. Change them here.

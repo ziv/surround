@@ -1,6 +1,6 @@
 # Research Plan: Smartphone Sonar as a Secondary Travel Aid
 
-Dec 8, 2026 · Ziv · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+Dec 9, 2026 · Ziv Perry and Claude (Anthropic) · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 
 This plan turns the research questions of the [research proposal](research-proposal.md) into experiments that can be run in and around a home, with one phone and inexpensive equipment.
 
@@ -319,5 +319,8 @@ Each experiment feeds one figure or table of the paper, so the paper can be draf
 | 8. Human response | Pattern recognition, stopping distance, obstacle course | E5.1–E5.4 |
 | 9. Discussion and limitations | What the aid must never be relied on for; what remains for a study with cane users | Gates G1–G3 |
 | Data and code | Public recordings, offline toolbox, the app | Phase 0 |
+| Author contributions | What Ziv Perry did and what Claude, an AI model made by Anthropic, did; the model versions used | The history of this repository |
+
+The research is joint work by Ziv Perry and Claude. arXiv does not accept an AI model as a listed author, so the paper lists its human authors and states Claude's part in the contribution statement.
 
 The paper is written in English for arXiv, with electrical engineering (audio and speech processing, signal processing) or human-computer interaction as the candidate primary categories. The category and any conference or journal target are chosen once Gate G3 shows which result leads.
