@@ -7,11 +7,17 @@ import java.time.format.DateTimeFormatter
 
 /** Names and conventions of a recording folder. The format is described in the implementation plan. */
 object RecordingFiles {
-    const val SCHEMA = 1
+    /**
+     * Schema 2 added the app's own range analysis: the files [PINGS] and [PROFILE] and the range
+     * group of `meta.json`. A recording of schema 1 holds none of them and is read as before.
+     */
+    const val SCHEMA = 2
     const val RX = "rx.wav"
     const val TX = "tx.wav"
     const val MOTION = "motion.csv"
     const val META = "meta.json"
+    const val PINGS = "pings.csv"
+    const val PROFILE = "profile.csv"
 
     /** A folder still being written carries this suffix; it is renamed when the recording is complete. */
     const val PARTIAL_SUFFIX = ".partial"
@@ -208,6 +214,9 @@ class RecordingMeta(val json: Map<String, Any?>) {
     val integrity: IntegrityRecord get() = IntegrityRecord.fromJson(json.obj("integrity"))
     val privacyFilter: Boolean get() = json.obj("privacy_filter").bool("applied") ?: false
 
+    /** The range that the phone computed while it recorded, if it stored one. */
+    val range: RangeSummary? get() = (json["range"] as? Map<*, *>)?.let { RangeSummary.fromJson(json.obj("range")) }
+
     /** Pairs of frame position in the microphone stream and boot-time clock in nanoseconds. */
     val captureTiming: List<LongArray> get() = pairs(json.obj("timing").list("capture"))
     val playbackTiming: List<LongArray> get() = pairs(json.obj("timing").list("playback"))
@@ -226,6 +235,7 @@ class RecordingMeta(val json: Map<String, Any?>) {
         /**
          * Assembles `meta.json`. The groups that only describe the phone ([output], [input],
          * [device], [motion]) are passed as they are; [input] must hold `granted_sample_rate`.
+         * [range] is null for a signal that gives no echo profile.
          */
         fun build(
             id: String,
@@ -242,6 +252,7 @@ class RecordingMeta(val json: Map<String, Any?>) {
             events: Map<String, Any?>,
             privacyFilter: PrivacyFilter?,
             motion: Map<String, Any?>,
+            range: RangeSummary?,
         ): Map<String, Any?> = linkedMapOf(
             "schema" to RecordingFiles.SCHEMA,
             "id" to id,
@@ -266,6 +277,7 @@ class RecordingMeta(val json: Map<String, Any?>) {
                 "taps" to privacyFilter?.coefficients?.size,
             ),
             "motion" to motion,
+            "range" to range?.toJson(),
         )
     }
 }
@@ -278,12 +290,20 @@ class Recording(val dir: File) {
     val rxFile = File(dir, RecordingFiles.RX)
     val txFile = File(dir, RecordingFiles.TX)
     val motionFile = File(dir, RecordingFiles.MOTION)
+    val pingsFile = File(dir, RecordingFiles.PINGS)
+    val profileFile = File(dir, RecordingFiles.PROFILE)
 
     val meta: RecordingMeta by lazy { RecordingMeta.parse(metaFile.readText()) }
 
     fun rx(): WavData = Wav.read(rxFile)
 
     fun tx(): WavData = Wav.read(txFile)
+
+    /** The phone's own range per ping period, or null if it stored none. */
+    fun pings(): List<PingRange>? = if (pingsFile.isFile) RangeFiles.readPings(pingsFile) else null
+
+    /** The phone's own mean echo profile in dB, one value per profile sample, or null if it stored none. */
+    fun profile(): DoubleArray? = if (profileFile.isFile) RangeFiles.readProfile(profileFile) else null
 
     fun motion(): List<MotionEvent> {
         if (!motionFile.isFile) return emptyList()

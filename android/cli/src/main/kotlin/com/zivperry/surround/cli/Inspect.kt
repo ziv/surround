@@ -10,10 +10,14 @@ import com.zivperry.surround.core.long
 import com.zivperry.surround.core.obj
 import java.util.Locale
 
-private fun f(value: Double, digits: Int): String =
-    if (value.isNaN()) "–" else String.format(Locale.ROOT, "%.${digits}f", value)
+internal fun f(value: Double?, digits: Int): String =
+    if (value == null || value.isNaN()) "–" else String.format(Locale.ROOT, "%.${digits}f", value)
 
-private fun row(label: String, value: Any?) = println("  ${label.padEnd(22)} ${value ?: "–"}")
+/** Like [f], with a plus sign on what is not negative: for errors and differences. */
+internal fun signed(value: Double?, digits: Int): String =
+    if (value == null || value.isNaN()) "–" else String.format(Locale.ROOT, "%+.${digits}f", value)
+
+internal fun row(label: String, value: Any?) = println("  ${label.padEnd(22)} ${value ?: "–"}")
 
 private fun group(title: String, values: Map<String, Any?>) {
     println()
@@ -92,6 +96,34 @@ internal fun inspect(args: List<String>): Int {
     row("input peak", "${f(20 * Math.log10(t.inputPeak), 1)} dBFS")
     row("clipped samples", t.clippedSamples)
     row("silent periods", t.silentBlocks)
+
+    report.range?.let { range ->
+        val phone = meta.range
+        val here = range.summary()
+        fun text(s: com.zivperry.surround.core.RangeSummary) =
+            (s.distanceM?.let { "${f(it, 4)} m at ${f(s.levelDb, 1)} dB" } ?: "nothing within reach") +
+                ", found in ${s.found} of ${s.pings} pings, noise ${f(s.noiseDb, 1)} dB"
+        println()
+        println("Range, estimator \"${com.zivperry.surround.core.RangeAnalyser.ESTIMATOR}\"")
+        row("true distance", meta.experiment.trueDistanceM?.let { "${f(it, 3)} m" } ?: "not given")
+        row("phone", phone?.let { text(it) } ?: "stored no analysis (recorded before schema 2)")
+        row("computer", text(here))
+        report.agreement?.let { a ->
+            row(
+                "phone against computer",
+                if (a.identical) {
+                    "identical to the last bit in ${a.pings} pings and in the mean profile"
+                } else {
+                    String.format(
+                        Locale.ROOT, "largest difference %.5f mm, level %.5f dB, noise %.5f dB, mean profile %s dB; " +
+                            "%d detections differ, %d pings unmatched%s",
+                        a.distanceM * 1000, a.levelDb, a.noiseDb, f(a.profileDb, 5), a.detectionDiffers, a.unmatched,
+                        if (meta.privacyFilter) " (the stored samples passed the privacy filter; the phone analysed them before it)" else "",
+                    )
+                },
+            )
+        }
+    }
 
     println()
     println("Spectrum of rx.wav")

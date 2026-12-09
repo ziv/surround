@@ -30,7 +30,7 @@ Each decision below is the default this plan builds on. The ones marked "verify"
 | Playback mode | A static, looped `AudioTrack` buffer for periodic signals | The system repeats the buffer itself, so the ping period is exact to the sample and the app cannot cause an underrun. Streaming mode is the fallback for long one-shot signals (verify in M2) |
 | Time reference | The direct loudspeaker-to-microphone path, as in the prototype | Range is measured from the direct arrival inside the same recording, so the unknown start offset between playback and capture does not matter |
 | Sample format | 32-bit float capture where the phone grants it, 16-bit otherwise; stored as captured | No level is lost and nothing is converted before storage |
-| Recording format | One folder per recording: two WAV files, one CSV, one JSON | Open formats that any tool reads, which the public data set needs |
+| Recording format | One folder per recording: two WAV files, three CSV files, one JSON | Open formats that any tool reads, which the public data set needs |
 | Transfer | The command-line tool pulls recordings over USB with `adb`; the app can also share a recording as a zip | USB is fastest at the desk; sharing works outdoors without a computer |
 | User interface | Jetpack Compose, English, portrait only | Matches the documents and the open-source audience. Portrait lock keeps the loudspeaker channels fixed |
 | Plots | The command-line tool writes CSV tables and SVG plots with its own small plot writer | No plotting dependency, and the same command gives the same picture on any computer |
@@ -109,7 +109,11 @@ A recording is a folder named by its start time and experiment, for example `202
 | `rx.wav` | Raw microphone samples for the whole recording: one channel, at the granted rate and encoding (float or 16-bit) |
 | `tx.wav` | The exact samples given to the loudspeaker, in stereo: one loop for a looped signal, the whole buffer for a one-shot signal |
 | `motion.csv` | One row per sensor event: boot-time timestamp in nanoseconds, sensor name, values. Accelerometer, gyroscope and game rotation vector at the highest rate the phone gives. The header is `t_ns,sensor,x,y,z,w` |
+| `pings.csv` | The phone's own range analysis, one row per ping period after the warm-up: the level of the direct path, the distance and level of the nearest obstacle (empty when none was found), and the noise level. The header is `period,direct_db,distance_m,level_db,noise_db` |
+| `profile.csv` | The phone's own mean echo profile over the same pings: echo level against range, one row per profile sample. The header is `range_m,level_db` |
 | `meta.json` | Everything else, described below |
+
+`pings.csv` and `profile.csv` exist only for a signal that has a matched filter, which a chirp and a sweep have and a tone and silence do not. Their numbers are written in full, so the values read back are exactly the values the phone computed.
 
 `meta.json` carries a schema version, the recording's name, its start time and length, and these groups:
 
@@ -122,6 +126,9 @@ A recording is a folder named by its start time and experiment, for example `202
 - **Timing.** Pairs of audio frame position and boot-time clock for capture and for playback, about one pair a second, and the boot-time clock of scripted events such as the vibration pulse of the clock check.
 - **Privacy filter.** Whether the 6 kHz high-pass was applied before storage, and its cutoff and length. The recorder applies it to every recording marked as walking or outdoor, as the research plan requires.
 - **Motion.** Per sensor: the part's name, the number of events, the measured rate and the largest gap; and how long events took to arrive.
+- **Range.** The summary of `pings.csv`: the estimator's name, the number of pings analysed and how many gave a distance, the median distance with its 5th and 95th percentile, the median echo level and the median noise level.
+
+The schema version is 2. Schema 1, written by milestone M3, has no `pings.csv`, no `profile.csv` and no range group; every tool still reads it.
 
 Four rules complete the format:
 
@@ -280,6 +287,82 @@ cli/build/install/surround/bin/surround tap latest
 - **Gate G0.** The wall is recorded again at the distances of the browser calibration, 0.1–0.9 m, with the same signal. The errors are within 2 cm, and the phone and the computer give the same distances.
 - The G0 recordings become the first entries of the regression set.
 
+#### Outcome so far
+
+The toolbox and the app's own range analysis were built and checked on 9 December 2026, on the computer, on the emulator and with one check recording on the phone. Gate G0 itself is still open: it needs the wall recorded with the app on the Galaxy S21, which is a measurement by hand. The procedure is given below.
+
+| Check | Result |
+| --- | --- |
+| Tests of the core on the computer | Pass, 56 tests. The eleven new ones cover simulated walls from 0.2 to 0.9 m, ranged within 2 mm; open space, which gives no distance; the stored analysis against the recomputed one; the two new files; and `inspect` noticing an analysis that is missing or was altered |
+| Simulated walls at the seven calibration distances | `range --within 0.02` passes: the largest error is 0.2 mm, and the stored analysis equals the recomputed one to the last bit in all seven. This shows that the tool works, not that the phone does |
+| `regress` on simulated recordings, in a scratch copy of the workspace | Nine entries pass. A recording that is missing, an `rx.wav` that was changed, a result that moved by 1 mm and an error above the allowed one are each reported, and the status is then 1 |
+| Privacy filter and the range analysis, simulated | The phone analyses the samples before the filter and the computer after it. The distance differs by 0.00002 mm, the echo level by 0.000002 dB and the noise level by 0.05 dB |
+| Scripted recording on the emulator | Six files are written. The recording is correctly void, because the emulator has no acoustic path. `inspect` compares the two analyses all the same: the one made by the Android runtime equals the one made on the computer to the last bit, in 82 pings and in the mean profile |
+| Scripted check recording on the Galaxy S21, 5 seconds, the phone at rest | A good recording with all six files. The analysis the phone stored equals the computer's to the last bit, in 47 pings and in the mean profile. No ground truth was given, so this says nothing about accuracy |
+| The M3 recordings, which are of schema 1 | `inspect` still ends with status 0. `profile` and `range` analyse them and say that the phone stored no analysis of its own. With the phone lying on the desk the profile shows the phone's own echoes up to 0.5 m and one echo at 0.90 m. That echo is 12.7 dB below what a wall returns, next to the estimator's limit of 12 dB, so one recording reports it and another does not |
+| Browser calibration read again (`browser-cal`) | The frozen estimator finds the wall in all seven perpendicular measurements, within 1.3 cm of the expected range. The table follows |
+
+The browser calibration of 7 December 2026 is what Gate G0 has to reproduce. Each of its reports holds the echo profiles of its 16 pings, so the frozen estimator can be run over them. The true distance was measured along the phone's axis; the expected range is that distance times the cosine of the angle to the wall's normal, because the phone hears the shortest way to the wall.
+
+| True, along the axis | Angle | Expected | Calibration page | Frozen estimator | Its error |
+| --- | --- | --- | --- | --- | --- |
+| 0.10 m | 2° | 0.100 m | 0.838 m | 0.101 m | +0.1 cm |
+| 0.20 m | 5° | 0.199 m | 0.852 m | 0.210 m | +1.1 cm |
+| 0.30 m | 7° | 0.298 m | 0.304 m | 0.304 m | +0.7 cm |
+| 0.40 m | 7° | 0.397 m | 0.397 m | 0.397 m | −0.1 cm |
+| 0.50 m | 5° | 0.498 m | 0.502 m | 0.503 m | +0.5 cm |
+| 0.70 m | 4° | 0.698 m | 0.690 m | 0.690 m | −0.8 cm |
+| 0.90 m | 5° | 0.896 m | 0.882 m | 0.883 m | −1.3 cm |
+| 0.80 m | 34° | 0.661 m | 0.612 m | 0.612 m | −4.8 cm |
+| 0.60 m | 31° | 0.513 m | 0.496 m | 0.435 m | −7.9 cm |
+| 0.40 m | 36° | 0.325 m | 0.342 m | 0.342 m | +1.7 cm |
+
+- **The calibration page was blind inside 0.25 m.** At 0.10 and 0.20 m it reported a farther echo. The frozen estimator was written afterwards, with the phone's own echoes taken from these same measurements, and finds the wall at both distances. Its seven perpendicular results are therefore not an independent test; Gate G0, with new recordings, is.
+- **Against the tape distance** the largest perpendicular error is 1.7 cm, at 0.90 m. The research proposal quotes 1.6 cm for it and should be brought into line.
+- **The three tilted measurements** are not part of Gate G0. Their expected range rests on the angle from the orientation sensor, and one of them is off by 7.9 cm.
+
+Decisions taken while building:
+
+- **A recording's distance is a median.** The estimator gives one distance per ping. The distance of a recording is the median over the pings after the warm-up, with the 5th and 95th percentile as its spread. If half of the pings or fewer gave a distance, the recording gives none.
+- **One analysis, run twice.** The same class of the core runs in the app while it records and in the tool over the stored samples. `range` and `inspect` compare the two, ping by ping and in the mean profile. The tolerances are 0.1 mm and 0.01 dB; so far every comparison was equal to the last bit.
+- **Void recordings are left out.** `profile`, `range` and `regress` skip a void recording and say so. `inspect` still compares the two analyses of a void recording, which is how the emulator check works.
+- **The gate is a command.** `range --within 0.02` ends with status 0 only if every recording has a ground truth, gives a distance within 2 cm of it, and carries an analysis by the phone that agrees with the computer's. A void recording is named and does not count either way.
+- **The regression set is a manifest.** `data/regression.json` lists each recording by name with the SHA-256 of its `rx.wav`, its ground truth and tolerance, and the result it gave when it was listed. `regress` checks two things for each entry: the result is within the tolerance of the truth, and it has not moved by more than 0.1 mm since it was listed. The recordings themselves stay outside git, so an entry whose recording is not on the computer is reported as missing.
+- **Simulated recordings are kept apart.** `simulate` writes a synthetic recording with a known answer, for trying the tools without a phone. Its device model is "simulation". It cannot be written into `data/recordings/` or listed in the regression set, and `range` labels it.
+- **Plots.** Several recordings are drawn as stacked panels over one range axis, each with its true distance and its estimate. Every plot has its table beside it as CSV. The two colours are checked for colour-blind readers, and each file carries a dark variant.
+
+What is open:
+
+- **Gate G0 on the Galaxy S21.** The wall within 2 cm has not been shown on the phone yet. The phone's distances equal to the computer's has been shown on one check recording, and the gate checks it again on each wall recording.
+- **A wall that stands still at 0.10 m.** Inside 0.35 m the frozen estimator follows the phone's own echoes by 0.05 dB per ping. Playing the 16 browser pings in a loop shows that it takes a still wall at 0.10 m for a part of the phone after about 145 pings, which is 12 seconds. From 0.20 m on it still finds the wall after 60 seconds. The G0 recordings are therefore 5 seconds long.
+- **Temperature.** The frozen estimator uses 343 m/s, as the prototype did. One degree changes a range by 0.17 %, which is 1.5 mm at 0.90 m. The temperature is stored with each recording and not used yet.
+
+#### Gate G0 procedure
+
+1. **Build.** Commit the code first and install the app from that commit, so the recordings do not carry a commit marked `-dirty`.
+2. **Phone.** The settings of the Environment section, with Do Not Disturb on.
+3. **Form.** On the Record page: experiment id `G0`, target `wall`, measured with `tape`, length 5 seconds. The signal stays at its defaults: the prototype chirp, the bottom loudspeaker, the unprocessed source, media volume 10.
+4. **Seven recordings**, at 0.10, 0.20, 0.30, 0.40, 0.50, 0.70 and 0.90 m. Hold the phone as in the browser calibration: its bottom edge faces the wall and its long axis is perpendicular to it. Measure with the tape from the bottom edge to the wall, enter the distance, tap Record, and hold still until the recording ends.
+5. **One control recording** with the experiment id `G0-open` and the distance left empty: the phone points into open space, with nothing nearer than 1.5 m.
+6. **On the computer:**
+
+```bash
+cli/build/install/surround/bin/surround pull
+cli/build/install/surround/bin/surround range --experiment G0 --within 0.02
+cli/build/install/surround/bin/surround profile --experiment G0
+cli/build/install/surround/bin/surround regress add --experiment G0
+cli/build/install/surround/bin/surround regress add --experiment G0-open
+cli/build/install/surround/bin/surround regress
+```
+
+- **`range`** prints one row per recording: the true distance, the phone's distance, the computer's, the error, and whether the two analyses are equal. With `--within` it gives the gate's verdict. It writes a table and a plot of error against distance to `data/reports/`.
+- **`profile`** prints the strongest echoes of each recording and writes the echo level against range as a table and a plot.
+- **`regress add`** lists recordings in the regression set; `regress` runs the set and ends with status 0 only if every entry passes.
+- **`browser-cal`** prints the table above from the reports in `prechecks/reports/`.
+- **`simulate DIR --distance 0.5`** writes a synthetic recording into `DIR`.
+
+Where a command takes recordings, each one is a folder, a name, a part of a name or `latest`, and `--experiment ID` names every recording of that experiment.
+
 ### M5: Band probe
 
 - **E1.0.** A capability record: declared sample rates, the near-ultrasound and unprocessed-source flags, output devices, and the microphone list with positions.
@@ -309,7 +392,7 @@ These assumptions were reasonable but untested on the Galaxy S21 when the plan w
 | System sound effects such as Dolby Atmos do not alter the signal when switched off in Settings | M2, E1.4 | Document the required settings; compare on and off | Open. The effects were off in every run; normal and low-latency playback differ by 4 dB, which E1.1 examines |
 | Audio and sensor timestamps share one clock | M3 | Estimate the offset per recording from the tap at its start | Holds: the accelerometer trails the microphone by 4.8 ms on average, 1.5 to 8.9 ms, over eight vibration pulses |
 | `adb` can read the app's files folder on Android 15 | M3 | Pull through `run-as`, or use the zip export | Holds: `pull` copied ten recordings without it |
-| The core gives bit-identical results on the phone and the computer | M4 | Accept the stated tolerances and report them | Holds: the self-test digest is equal on the computer, the emulator and the phone (checked in M1) |
+| The core gives bit-identical results on the phone and the computer | M4 | Accept the stated tolerances and report them | Holds so far: the self-test digest is equal on the computer, the emulator and the phone (checked in M1), and the range analysis of a recording equals the computer's to the last bit, both for one made on the emulator and for one made on the Galaxy S21. Gate G0 checks it again on each wall recording |
 
 ## Environment
 

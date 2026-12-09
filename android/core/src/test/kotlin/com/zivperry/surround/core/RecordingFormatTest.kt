@@ -241,9 +241,14 @@ class RecordingFormatTest {
             signal = spec, output = mapOf("channel" to "right"),
             input = mapOf("granted_sample_rate" to sampleRate), device = mapOf("model" to "test"),
             integrity = integrity, captureTiming = timing, playbackTiming = emptyList(),
-            events = emptyMap(), privacyFilter = filter, motion = emptyMap(),
+            events = emptyMap(), privacyFilter = filter, motion = emptyMap(), range = null,
         )
-        File(dir, RecordingFiles.META).writeText(Json.write(meta))
+        // A recording as milestone M3 made them: schema 1, without the phone's own range analysis.
+        val schema1 = LinkedHashMap(meta).apply {
+            put("schema", 1)
+            remove("range")
+        }
+        File(dir, RecordingFiles.META).writeText(Json.write(schema1))
         return Recording(dir)
     }
 
@@ -255,13 +260,17 @@ class RecordingFormatTest {
         assertTrue(RecordingFiles.isRecording(dir))
 
         val meta = rec.meta
-        assertEquals(RecordingFiles.SCHEMA, meta.schema)
+        assertEquals(1, meta.schema)
         assertEquals(spec, meta.signal)
         assertEquals(0.5, meta.experiment.trueDistanceM!!, 0.0)
         assertEquals(sampleRate, meta.sampleRate)
         assertFalse(meta.privacyFilter)
         assertEquals(6, meta.captureTiming.size)
         assertFalse(meta.integrity.isVoid)
+        // Schema 1 holds no range analysis by the phone, and inspection does not ask for one.
+        assertNull(meta.range)
+        assertNull(rec.pings())
+        assertNull(rec.profile())
 
         val report = Inspector.inspect(rec)
         assertEquals(emptyList<String>(), report.problems)

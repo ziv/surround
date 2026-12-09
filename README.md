@@ -14,13 +14,14 @@ The phone is held like a long cane: the arm extended forward, the phone at about
 
 ## Status
 
-As of December 2026 the three planning documents are written and milestones M1, M2 and M3 of the implementation plan are done. The app plays and captures sound, proves that no sample was lost, and stores recordings that the command-line tool copies to the computer and inspects.
+As of December 2026 the three planning documents are written, milestones M1, M2 and M3 of the implementation plan are done, and the software of M4 is built. The app plays and captures sound, proves that no sample was lost, and stores recordings that the command-line tool copies to the computer, inspects and analyses.
 
 - **Done:** the research proposal, the research plan, the implementation plan, and a browser prototype with wall measurements on one phone (in `prechecks/`).
 - **Done, M1:** the processing core, ported from the prototype and checked against it bit for bit; the command-line tool with a self-test; the app, which runs the same self-test on the phone.
 - **Done, M2:** the audio engine and a diagnostic screen. On the Galaxy S21 the prototype chirp runs for 60 seconds without a lost sample, with the unprocessed source and float capture. The [implementation plan](implementation-plan.md) lists the measurements.
 - **Done, M3:** the recorder. A recording is a folder with the raw microphone samples, the samples that were played, the motion sensors and the metadata; the command-line tool pulls it over USB and inspects it. On the Galaxy S21 a 60-second recording reaches the computer whole and without a lost sample, audio and motion share a clock to within about 5 ms, and the privacy filter leaves nothing below 5.5 kHz in the stored file. All of this was checked with the phone at rest.
-- **Next:** milestone M4, the offline toolbox and Gate G0.
+- **Built, M4:** the offline toolbox. The command-line tool gives the echo level against range, the distance against the ground truth and a pass/fail table over a regression set. The app stores its own range analysis in each recording, and the tool compares it with its own; on the emulator and on the phone the two are equal to the last bit.
+- **Next:** Gate G0, which closes M4. The wall of the browser calibration is recorded again with the app at 0.1–0.9 m; the errors must be within 2 cm, and the phone and the computer must give the same distances. The [implementation plan](implementation-plan.md) gives the procedure.
 
 ## Who does the research
 
@@ -56,7 +57,7 @@ android/              the research software
   app/                Android app
   core/               processing core, pure Kotlin
   cli/                command-line tool for the computer
-data/                 recordings pulled from the phone (not in git)
+data/                 recordings and reports (not in git), regression manifest (in git)
 prechecks/            browser prototype behind the preliminary results
   public/             the test pages
   reports/            measurements saved from the phone
@@ -137,6 +138,22 @@ cli/build/install/surround/bin/surround inspect latest
 - **`inspect`** prints the metadata, the integrity measures as the phone counted them and as they come out of the stored samples, and the position of the direct path period by period.
 - **`tap`** is the clock check: it times one tap or vibration pulse in the microphone signal and in the accelerometer.
 - **Void recordings.** A recording in which a sample was lost, the microphone was silenced or the volume changed is marked void and must not be used.
+
+The same tool analyses the recordings. It writes its tables and plots to `data/reports/`:
+
+```bash
+cli/build/install/surround/bin/surround profile latest
+cli/build/install/surround/bin/surround range --experiment G0 --within 0.02
+cli/build/install/surround/bin/surround regress
+```
+
+- **`profile`** gives the echo level against range of one or more recordings: the strongest echoes, a table and a plot.
+- **`range`** compares the distance each recording gives with its ground truth, and the app's own analysis with the one made on the computer. With `--within` it is a gate: it ends with status 0 only if every error is within that many metres.
+- **`regress`** runs the regression set, a list of recordings with known answers in `data/regression.json`, and prints a pass/fail table. `regress add` lists recordings in it.
+- **`browser-cal`** reads the wall calibration of the browser prototype again with the estimator that Gate G0 uses.
+- **`simulate`** writes a synthetic recording of a wall at a known distance, so the tools can be tried without a phone and without the recorded data.
+
+`surround help` lists every command with its options.
 
 ## Licence
 

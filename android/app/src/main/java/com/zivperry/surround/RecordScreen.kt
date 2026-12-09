@@ -164,8 +164,8 @@ class RecordForm(private val values: Map<String, String> = emptyMap()) {
 }
 
 /**
- * The recorder of milestone M3. The signal and the ground truth are entered first; the form locks
- * when the recording starts, so nothing measured can influence what is written down as true.
+ * The recorder. The signal and the ground truth are entered first; the form locks when the
+ * recording starts, so nothing measured can influence what is written down as true.
  * [autoRun], if given, starts once without a tap, so a recording can be scripted over USB.
  */
 @Composable
@@ -315,6 +315,37 @@ private fun RecorderReadout(s: RecorderState) {
     Line("direct path", "${num(s.directGainDb, 1)} dB")
     Line("input peak", "${num(s.inputPeakDbfs, 1)} dBFS")
     Line("motion", "${s.motionEvents} events")
+    RangeReadout(s)
+}
+
+/**
+ * What the frozen prototype estimator makes of the echoes: ping by ping while recording, and the
+ * median over the recording once it has ended. The true distance was entered before the start,
+ * so showing the difference here cannot influence it.
+ */
+@Composable
+private fun RangeReadout(s: RecorderState) {
+    if (s.running) {
+        if (s.rangePings == 0) return
+        Line("range now", s.rangeNowM?.let { "${num(it, 3)} m" } ?: "nothing within 1 m")
+        Line("range found", "in ${s.rangeFound} of ${s.rangePings} pings")
+        return
+    }
+    // A void recording has no result: nothing may be read from it.
+    if (s.voidReasons.isNotEmpty() || s.error != null) return
+    val range = s.range ?: return
+    val distance = range.distanceM
+    Line(
+        "range",
+        if (distance == null) {
+            "nothing within 1 m (${range.found} of ${range.pings} pings found something)"
+        } else {
+            "${num(distance, 3)} m, median of ${range.found} of ${range.pings} pings"
+        },
+    )
+    if (distance != null && s.trueDistanceM != null) {
+        Line("true distance", "${num(s.trueDistanceM, 3)} m, error ${String.format(Locale.ROOT, "%+.1f", (distance - s.trueDistanceM) * 100)} cm")
+    }
 }
 
 @Composable

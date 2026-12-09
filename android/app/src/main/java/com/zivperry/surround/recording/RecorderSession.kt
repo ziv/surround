@@ -23,7 +23,11 @@ import com.zivperry.surround.core.ExperimentInfo
 import com.zivperry.surround.core.IntegrityRecord
 import com.zivperry.surround.core.IntegrityTracker
 import com.zivperry.surround.core.Json
+import com.zivperry.surround.core.PingRange
 import com.zivperry.surround.core.PrivacyFilter
+import com.zivperry.surround.core.RangeAnalyser
+import com.zivperry.surround.core.RangeFiles
+import com.zivperry.surround.core.RangeSummary
 import com.zivperry.surround.core.RecordingFiles
 import com.zivperry.surround.core.RecordingMeta
 import com.zivperry.surround.core.SignalSpec
@@ -84,6 +88,11 @@ data class RecorderState(
     val overflowBlocks: Long = 0,
     val silentBlocks: Long = 0,
     val motionEvents: Int = 0,
+    val trueDistanceM: Double? = null,
+    val rangeNowM: Double? = null,
+    val rangePings: Int = 0,
+    val rangeFound: Int = 0,
+    val range: RangeSummary? = null,
     val voidReasons: List<String> = emptyList(),
     val warnings: List<String> = emptyList(),
     val path: String? = null,
@@ -104,6 +113,10 @@ class RecordingSummary(
  * Records one folder per run: the raw microphone samples, the samples that were played, the
  * motion sensors and the metadata. Nothing is processed before storage except the privacy filter
  * of walking and outdoor recordings.
+ *
+ * The recorder also runs the range analysis of the processing core on what it hears and stores
+ * the result beside the samples. The command-line tool repeats that analysis on the computer,
+ * which shows whether the phone and the computer compute the same.
  */
 class RecorderSession(private val context: Context) {
     private val main = Handler(Looper.getMainLooper())
@@ -122,6 +135,7 @@ class RecorderSession(private val context: Context) {
         val motion: MotionCapture,
         val tracker: IntegrityTracker,
         val filter: PrivacyFilter?,
+        val analyser: RangeAnalyser?,
     ) {
         val ready = CountDownLatch(1)
         @Volatile var writer: WavWriter? = null
@@ -130,6 +144,8 @@ class RecorderSession(private val context: Context) {
         @Volatile var framesHandled = 0L
         @Volatile var vibrateNs: Long? = null
         @Volatile var stopRequested = false
+        @Volatile var lastPing: PingRange? = null
+        @Volatile var pingsFound = 0
     }
 
     private var run: Run? = null
@@ -167,13 +183,14 @@ class RecorderSession(private val context: Context) {
             check(created) { "cannot create ${dir.path}" }
             Wav.write(File(dir, RecordingFiles.TX), audio.stereo(), request.sampleRate, 2, WavEncoding.FLOAT32)
 
+            val tracker = IntegrityTracker(spec, request.sampleRate)
             val r = Run(
-                request, id, dir, startedMs, AndroidAudioEngine(context), MotionCapture(context),
-                IntegrityTracker(spec, request.sampleRate),
+                request, id, dir, startedMs, AndroidAudioEngine(context), MotionCapture(context), tracker,
                 if (request.experiment.walking) PrivacyFilter(request.sampleRate) else null,
+                RangeAnalyser.forTracker(tracker, IntegrityTracker.WARMUP_PROFILES),
             )
             newRun = r
-            mutableState.value = RecorderState(running = true, id = id)
+            mutableState.value = RecorderState(running = true, id = id, trueDistanceM = request.experiment.trueDistanceM)
             r.motion.start(File(dir, RecordingFiles.MOTION))
 
             val limitFrames = request.seconds?.let { it.toLong() * request.sampleRate }
@@ -185,7 +202,13 @@ class RecorderSession(private val context: Context) {
                 if (r.stopRequested) return@start
                 val frames = r.framesHandled + block.size
                 r.framesHandled = frames
-                r.tracker.push(block)
+                // The analysis sees the samples as captured, before the privacy filter.
+                r.tracker.push(block)?.let { profile ->
+                    r.analyser?.push(r.tracker.blocks, r.tracker.gainDb, profile)?.let { ping ->
+                        r.lastPing = ping
+                        if (ping.distanceM != null) r.pingsFound++
+                    }
+                }
                 try {
                     val w = r.writer ?: throw IllegalStateException("the file was not opened")
                     if (r.filter == null) w.write(block) else w.write(filtered, 0, r.filter.process(block, block.size, filtered))
@@ -239,10 +262,15 @@ class RecorderSession(private val context: Context) {
         val framesRecorded = r.writer?.framesWritten ?: 0L
         val durationS = framesRecorded.toDouble() / r.request.sampleRate
         val integrity = integrity(r, stats, framesRecorded)
+        val range = r.analyser?.summary()
 
         var finalDir = r.dir
         var error: String? = r.writeError?.let { "writing failed: $it" }
         try {
+            r.analyser?.let {
+                RangeFiles.writePings(File(r.dir, RecordingFiles.PINGS), it.pings)
+                RangeFiles.writeProfile(File(r.dir, RecordingFiles.PROFILE), it.binM, it.meanLevelDb())
+            }
             val meta = RecordingMeta.build(
                 id = r.id,
                 startedUtc = Instant.ofEpochMilli(r.startedEpochMs).toString(),
@@ -258,6 +286,7 @@ class RecorderSession(private val context: Context) {
                 events = buildMap { r.vibrateNs?.let { put("vibration_ns", it) } },
                 privacyFilter = r.filter,
                 motion = motion,
+                range = range,
             )
             File(r.dir, RecordingFiles.META).writeText(Json.write(meta))
             // The folder loses its "partial" suffix only now that every file in it is complete.
@@ -279,6 +308,10 @@ class RecorderSession(private val context: Context) {
                 overflowBlocks = stats.overflowBlocks,
                 silentBlocks = stats.silentBlocks,
                 motionEvents = r.motion.eventCount,
+                rangeNowM = null,
+                rangePings = range?.pings ?: 0,
+                rangeFound = range?.found ?: 0,
+                range = range,
                 voidReasons = integrity.voidReasons,
                 warnings = integrity.warnings,
                 path = finalDir.path,
@@ -290,12 +323,13 @@ class RecorderSession(private val context: Context) {
                 Locale.ROOT,
                 "rec done id=%s void=%b reasons=%s warnings=%s seconds=%.1f frames=%d profiles=%d shifts=%d " +
                     "drift=[%.3f,%.3f] gainDb=%.2f peakDbfs=%.1f clipped=%d dropped=%d silenced=%d underruns=%d " +
-                    "volume=%s..%s motionEvents=%d captureRate=%s error=%s path=%s",
+                    "volume=%s..%s motionEvents=%d captureRate=%s range=%s found=%d/%d error=%s path=%s",
                 r.id, integrity.isVoid, integrity.voidReasons, integrity.warnings, durationS, framesRecorded,
                 integrity.profiles, integrity.shifts, integrity.driftMin, integrity.driftMax, integrity.directGainDb,
                 integrity.inputPeakDbfs, integrity.clippedSamples, integrity.overflowBlocks, integrity.silentBlocks,
                 integrity.underruns, integrity.volumeMin, integrity.volumeMax, r.motion.eventCount,
                 stats.captureRateHz?.let { String.format(Locale.ROOT, "%.2f", it) } ?: "unknown",
+                range?.distanceM?.let { String.format(Locale.ROOT, "%.4f", it) } ?: "none", range?.found ?: 0, range?.pings ?: 0,
                 error ?: "none", finalDir.path,
             ),
         )
@@ -357,15 +391,19 @@ class RecorderSession(private val context: Context) {
                 overflowBlocks = stats.overflowBlocks,
                 silentBlocks = stats.silentBlocks,
                 motionEvents = r.motion.eventCount,
+                rangeNowM = r.lastPing?.distanceM,
+                rangePings = r.analyser?.pings?.size ?: 0,
+                rangeFound = r.pingsFound,
             )
         }
         if (t.blocks % TRACE_EVERY_BLOCKS == 0) {
             Log.i(
                 TAG,
                 String.format(
-                    Locale.ROOT, "rec t=%.1f gain=%.2f drift=%.3f peak=%.1f shifts=%d motion=%d",
+                    Locale.ROOT, "rec t=%.1f gain=%.2f drift=%.3f peak=%.1f shifts=%d motion=%d range=%s",
                     frames.toDouble() / r.request.sampleRate, t.gainDb, t.drift,
                     if (peak > 0) 20 * Math.log10(peak) else Double.NaN, t.shifts, r.motion.eventCount,
+                    r.lastPing?.distanceM?.let { String.format(Locale.ROOT, "%.3f", it) } ?: "none",
                 ),
             )
         }

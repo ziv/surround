@@ -13,9 +13,21 @@ private val USAGE = """
       pull [--serial S]    copy new recordings from the phone to data/recordings/ and verify their sizes
       inspect R [--all]    print a recording's metadata, integrity measures and direct path per period
       tap R                the clock check: time one tap or vibration in the microphone and the accelerometer
+      profile R... [--max M] [--name N]
+                           echo level against range: the strongest echoes, a table and a plot in data/reports/
+      range R... [--within T] [--name N]
+                           distance against ground truth, and the phone's own analysis against this computer's;
+                           with --within T (metres) a gate: status 0 only if every error is within T
+      regress              run the regression set (data/regression.json) and print a pass/fail table
+      regress add R... [--tolerance T]
+                           list recordings in the regression set, with the answer they give now
+      browser-cal [DIR]    the browser prototype's wall calibration, read again with the frozen estimator
+      simulate DIR [--distance M] [--seconds S] [--experiment ID] [--filtered] [--seed N]
+                           write a synthetic recording of a wall, or of open space, into DIR
       help                 show this text
 
     R is a recording: a folder, a name in data/recordings/, a part of a name, or "latest".
+    Where R... stands, --experiment ID names every recording of that experiment.
 """.trimIndent()
 
 fun main(args: Array<String>) {
@@ -25,6 +37,11 @@ fun main(args: Array<String>) {
         "pull" -> guarded { pull(rest) }
         "inspect" -> guarded { inspect(rest) }
         "tap" -> guarded { tap(rest) }
+        "profile" -> guarded { profile(rest) }
+        "range" -> guarded { range(rest) }
+        "regress" -> guarded { regress(rest) }
+        "browser-cal" -> guarded { browserCal(rest) }
+        "simulate" -> guarded { simulate(rest) }
         null, "help", "--help", "-h" -> {
             println(USAGE)
             0

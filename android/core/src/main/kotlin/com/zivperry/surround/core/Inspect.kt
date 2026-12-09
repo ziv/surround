@@ -24,6 +24,9 @@ class BandLevels(val belowDb: Double, val aboveDb: Double, val rmsDbfs: Double) 
  * What `inspect` found in a recording.
  *
  * @param tracker the integrity measures, computed again from the stored samples.
+ * @param range the range analysis, computed again from the stored samples; null for a signal
+ * that gives no echo profile.
+ * @param agreement that analysis against the one the phone stored; null if the phone stored none.
  * @param problems disagreements between the files and the metadata; empty for a sound recording.
  */
 class Inspection(
@@ -33,6 +36,8 @@ class Inspection(
     val sensors: List<SensorSummary>,
     val clock: FrameClock,
     val bands: BandLevels,
+    val range: RangeAnalyser?,
+    val agreement: Agreement?,
     val problems: List<String>,
 )
 
@@ -63,12 +68,30 @@ object Inspector {
         val x = rxData.channel(0)
         val tracker = IntegrityTracker(spec, rx.sampleRate, keepHistory = true)
         val n = spec.periodSamples
+        val range = RangeAnalyser.forTracker(tracker, stored.warmupFrames / n)
         val block = FloatArray(n)
         var offset = 0
         while (offset + n <= x.size) {
             System.arraycopy(x, offset, block, 0, n)
-            tracker.push(block)
+            tracker.push(block)?.let { range?.push(tracker.blocks, tracker.gainDb, it) }
             offset += n
+        }
+        val phonePings = recording.pings()
+        val agreement = if (range != null && phonePings != null) {
+            Ranging.compare(phonePings, range.pings, recording.profile(), range.meanLevelDb())
+        } else {
+            null
+        }
+        if (range != null && meta.schema >= 2 && phonePings == null) problems.add("${RecordingFiles.PINGS} is missing")
+        // After the privacy filter the stored samples are no longer the ones the phone analysed.
+        if (agreement != null && !meta.privacyFilter && !agreement.withinTolerance) {
+            problems.add(
+                String.format(
+                    java.util.Locale.ROOT,
+                    "the phone's range analysis differs from the one computed here: %.4f mm, %.4f dB, %d detections, %d pings unmatched",
+                    agreement.distanceM * 1000, maxOf(agreement.levelDb, agreement.noiseDb), agreement.detectionDiffers, agreement.unmatched,
+                ),
+            )
         }
         if (tracker.shifts != stored.shifts) {
             problems.add("the stored samples show ${tracker.shifts} direct-path shifts but the phone counted ${stored.shifts}")
@@ -99,7 +122,7 @@ object Inspector {
         val clock = FrameClock(meta.captureTiming)
         if (!clock.valid) problems.add("the metadata holds no usable audio timestamps")
 
-        return Inspection(rx, tx, tracker, sensors, clock, bandLevels(x, rx.sampleRate), problems)
+        return Inspection(rx, tx, tracker, sensors, clock, bandLevels(x, rx.sampleRate), range, agreement, problems)
     }
 
     /** Averaged power spectrum over the whole signal, summed below and above the filter's transition band. */
