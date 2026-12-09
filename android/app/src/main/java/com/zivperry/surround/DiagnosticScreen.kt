@@ -3,17 +3,14 @@ package com.zivperry.surround
 import android.Manifest
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -25,8 +22,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.zivperry.surround.audio.CaptureSource
@@ -35,7 +30,6 @@ import com.zivperry.surround.audio.DiagnosticSession
 import com.zivperry.surround.audio.DiagnosticState
 import com.zivperry.surround.audio.OutputChannel
 import com.zivperry.surround.audio.PlaybackMode
-import java.util.Locale
 
 /**
  * The audio diagnostic of milestone M2: plays the prototype chirp, captures it, and shows
@@ -63,7 +57,6 @@ fun DiagnosticScreen(session: DiagnosticSession, autoRun: DiagnosticConfig?, mod
     }
 
     LaunchedEffect(autoRun) { if (autoRun != null) start(autoRun) }
-    LocalView.current.keepScreenOn = state.running
 
     Column(
         modifier = modifier
@@ -109,33 +102,6 @@ fun DiagnosticScreen(session: DiagnosticSession, autoRun: DiagnosticConfig?, mod
 }
 
 @Composable
-private fun <T> Choice(
-    title: String,
-    options: List<T>,
-    selected: T,
-    label: (T) -> String,
-    enabled: Boolean,
-    onSelect: (T) -> Unit,
-) {
-    Column {
-        Text(title, style = MaterialTheme.typography.labelMedium)
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            for (option in options) {
-                FilterChip(
-                    selected = option == selected,
-                    onClick = { onSelect(option) },
-                    label = { Text(label(option)) },
-                    enabled = enabled,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun Readout(s: DiagnosticState) {
     val verdict = when {
         s.running -> "Running"
@@ -162,19 +128,3 @@ private fun Readout(s: DiagnosticState) {
     Line("capture rate", s.captureRateHz?.let { "${num(it, 2)} Hz" } ?: "not reported")
     Line("playback rate", s.playbackRateHz?.let { "${num(it, 2)} Hz" } ?: "not reported")
 }
-
-@Composable
-private fun Line(label: String, value: String) {
-    Row {
-        Text(
-            label,
-            modifier = Modifier.width(112.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(value, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
-    }
-}
-
-private fun num(v: Double, digits: Int): String =
-    if (v.isNaN()) "–" else String.format(Locale.ROOT, "%.${digits}f", v)

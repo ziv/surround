@@ -3,6 +3,23 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+/**
+ * The commit the app was built from, stored in every recording's metadata. "-dirty" marks a
+ * build with uncommitted changes, which no recording for the paper may come from.
+ */
+val gitCommit: String = run {
+    fun git(vararg args: String): String = providers.exec {
+        commandLine("git", *args)
+        isIgnoreExitValue = true
+    }.standardOutput.asText.get().trim()
+    val head = git("rev-parse", "--short=12", "HEAD")
+    when {
+        head.isEmpty() -> "unknown"
+        git("status", "--porcelain").isNotEmpty() -> "$head-dirty"
+        else -> head
+    }
+}
+
 android {
     namespace = "com.zivperry.surround"
     compileSdk {
@@ -17,6 +34,7 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
     }
 
     buildTypes {
@@ -33,6 +51,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

@@ -14,12 +14,13 @@ The phone is held like a long cane: the arm extended forward, the phone at about
 
 ## Status
 
-As of December 2026 the three planning documents are written and milestones M1 and M2 of the implementation plan are done. The app plays and captures sound and proves that no sample was lost, but it does not store recordings yet.
+As of December 2026 the three planning documents are written and milestones M1, M2 and M3 of the implementation plan are done. The app plays and captures sound, proves that no sample was lost, and stores recordings that the command-line tool copies to the computer and inspects.
 
 - **Done:** the research proposal, the research plan, the implementation plan, and a browser prototype with wall measurements on one phone (in `prechecks/`).
 - **Done, M1:** the processing core, ported from the prototype and checked against it bit for bit; the command-line tool with a self-test; the app, which runs the same self-test on the phone.
 - **Done, M2:** the audio engine and a diagnostic screen. On the Galaxy S21 the prototype chirp runs for 60 seconds without a lost sample, with the unprocessed source and float capture. The [implementation plan](implementation-plan.md) lists the measurements.
-- **Next:** milestone M3, the recorder.
+- **Done, M3:** the recorder. A recording is a folder with the raw microphone samples, the samples that were played, the motion sensors and the metadata; the command-line tool pulls it over USB and inspects it. On the Galaxy S21 a 60-second recording reaches the computer whole and without a lost sample, audio and motion share a clock to within about 5 ms, and the privacy filter leaves nothing below 5.5 kHz in the stored file. All of this was checked with the phone at rest.
+- **Next:** milestone M4, the offline toolbox and Gate G0.
 
 ## Documents
 
@@ -47,6 +48,7 @@ android/              the research software
   app/                Android app
   core/               processing core, pure Kotlin
   cli/                command-line tool for the computer
+data/                 recordings pulled from the phone (not in git)
 prechecks/            browser prototype behind the preliminary results
   public/             the test pages
   reports/            measurements saved from the phone
@@ -113,6 +115,20 @@ The app opens on the audio diagnostic. It plays the 10–18 kHz chirp of the pro
 adb shell am start -S -n com.zivperry.surround/.MainActivity --es run diag --ei seconds 60
 adb logcat -d -s Surround
 ```
+
+The Record page stores a recording. The signal and the ground truth are entered first, and the form locks when the recording starts. The command-line tool then copies the recordings to `data/recordings/` and inspects them:
+
+```bash
+cd android
+./gradlew :cli:installDist
+cli/build/install/surround/bin/surround pull
+cli/build/install/surround/bin/surround inspect latest
+```
+
+- **`pull`** copies what is not yet on the computer and compares every file's size with the phone's.
+- **`inspect`** prints the metadata, the integrity measures as the phone counted them and as they come out of the stored samples, and the position of the direct path period by period.
+- **`tap`** is the clock check: it times one tap or vibration pulse in the microphone signal and in the accelerometer.
+- **Void recordings.** A recording in which a sample was lost, the microphone was silenced or the volume changed is marked void and must not be used.
 
 ## Licence
 

@@ -13,8 +13,11 @@ import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import android.os.Process
+import android.os.SystemClock
 import androidx.annotation.RequiresPermission
 import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
@@ -46,22 +49,29 @@ class AndroidAudioEngine(context: Context) : AudioEngine {
     @Volatile private var silentBlocks = 0L
     @Volatile private var readError: Int? = null
 
-    // First and latest audio timestamps of each stream: frame position and time in nanoseconds.
-    @Volatile private var captureFirst: LongArray? = null
-    @Volatile private var captureLast: LongArray? = null
-    @Volatile private var playbackFirst: LongArray? = null
-    @Volatile private var playbackLast: LongArray? = null
+    // Audio timestamps of each stream: frame position and boot-time clock in nanoseconds.
+    private val captureTiming = CopyOnWriteArrayList<LongArray>()
+    private val playbackTiming = CopyOnWriteArrayList<LongArray>()
+
+    @Volatile private var volumeStart: Int? = null
+    @Volatile private var volumeMin: Int? = null
+    @Volatile private var volumeMax: Int? = null
+    private var owner = false
 
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)
     override fun start(request: AudioRequest, onBlock: (FloatArray) -> Unit): AudioGrant {
         check(!running) { "the engine is already running" }
+        check(busy.compareAndSet(false, true)) { "audio is already running on another screen" }
+        owner = true
         resetCounters()
         try {
-            val volumeMax = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            val maxIndex = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
             request.mediaVolumeIndex?.let {
                 previousVolume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
-                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, it.coerceIn(0, volumeMax), 0)
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, it.coerceIn(0, maxIndex), 0)
             }
+            volumeStart = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+            sampleVolume()
 
             val (rec, floatGranted) = openRecord(request)
             record = rec
@@ -73,9 +83,9 @@ class AndroidAudioEngine(context: Context) : AudioEngine {
             rec.startRecording()
             startCapture(rec, request.period.size, floatGranted, onBlock)
             trk.play()
-            if (request.playback == PlaybackMode.STREAM) startWriter(trk, stereo(request))
+            if (request.playback == PlaybackMode.STREAM) startWriter(trk, request.stereo())
 
-            val read = { grant(request, rec, floatGranted, effectsState, trk, volumeMax) }
+            val read = { grant(request, rec, floatGranted, effectsState, trk, maxIndex) }
             granted = read
             return read()
         } catch (e: Exception) {
@@ -93,10 +103,15 @@ class AndroidAudioEngine(context: Context) : AudioEngine {
         overflowBlocks = overflowBlocks,
         silentBlocks = silentBlocks,
         underruns = runCatching { track?.underrunCount ?: 0 }.getOrDefault(0),
-        captureRateHz = rate(captureFirst, captureLast),
-        playbackRateHz = rate(playbackFirst, playbackLast),
+        captureRateHz = rate(captureTiming),
+        playbackRateHz = rate(playbackTiming),
         readError = readError,
+        volumeStart = volumeStart,
+        volumeMin = volumeMin,
+        volumeMax = volumeMax,
     )
+
+    override fun timing(): EngineTiming = EngineTiming(captureTiming.toList(), playbackTiming.toList())
 
     override fun stop(): EngineStats {
         running = false
@@ -117,9 +132,13 @@ class AndroidAudioEngine(context: Context) : AudioEngine {
         record = null
         previousVolume?.let { runCatching { audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, it, 0) } }
         previousVolume = null
+        if (owner) {
+            owner = false
+            busy.set(false)
+        }
         return EngineStats(
             framesCaptured, blocksCaptured, clippedSamples, overflowBlocks, silentBlocks, underruns,
-            rate(captureFirst, captureLast), rate(playbackFirst, playbackLast), readError,
+            rate(captureTiming), rate(playbackTiming), readError, volumeStart, volumeMin, volumeMax,
         )
     }
 
@@ -130,10 +149,11 @@ class AndroidAudioEngine(context: Context) : AudioEngine {
         overflowBlocks = 0
         silentBlocks = 0
         readError = null
-        captureFirst = null
-        captureLast = null
-        playbackFirst = null
-        playbackLast = null
+        captureTiming.clear()
+        playbackTiming.clear()
+        volumeStart = null
+        volumeMin = null
+        volumeMax = null
     }
 
     /** Opens capture with float samples if asked and granted, otherwise with 16-bit samples. */
@@ -199,7 +219,7 @@ class AndroidAudioEngine(context: Context) : AudioEngine {
     }
 
     private fun openTrack(request: AudioRequest): AudioTrack {
-        val data = stereo(request)
+        val data = request.stereo()
         val frames = request.period.size
         val static = request.playback == PlaybackMode.STATIC_LOOP
         val track = AudioTrack.Builder()
@@ -240,16 +260,6 @@ class AndroidAudioEngine(context: Context) : AudioEngine {
         return track
     }
 
-    /** The mono period as interleaved stereo, with the signal on the requested channel only. */
-    private fun stereo(request: AudioRequest): FloatArray {
-        val out = FloatArray(request.period.size * 2)
-        for (i in request.period.indices) {
-            if (request.channel != OutputChannel.RIGHT) out[2 * i] = request.period[i]
-            if (request.channel != OutputChannel.LEFT) out[2 * i + 1] = request.period[i]
-        }
-        return out
-    }
-
     private fun startWriter(track: AudioTrack, data: FloatArray) {
         writerThread = thread(name = "surround-playback") {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
@@ -271,7 +281,7 @@ class AndroidAudioEngine(context: Context) : AudioEngine {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
             val spare = FloatArray(period)
             val shorts = if (float) null else ShortArray(period)
-            var sinceTimestamp = 0
+            var sinceTimestamp = TIMESTAMP_EVERY_BLOCKS - 2
             while (running) {
                 val pooled = free.poll()
                 val block = pooled ?: spare
@@ -330,24 +340,28 @@ class AndroidAudioEngine(context: Context) : AudioEngine {
     private fun sampleTimestamps() {
         val stamp = AudioTimestamp()
         record?.let {
-            val ok = runCatching { it.getTimestamp(stamp, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS }
-            if (ok.getOrDefault(false)) {
-                val pair = longArrayOf(stamp.framePosition, stamp.nanoTime)
-                if (captureFirst == null) captureFirst = pair
-                captureLast = pair
-            }
+            val ok = runCatching { it.getTimestamp(stamp, AudioTimestamp.TIMEBASE_BOOTTIME) == AudioRecord.SUCCESS }
+            if (ok.getOrDefault(false)) captureTiming.add(longArrayOf(stamp.framePosition, stamp.nanoTime))
         }
         track?.let {
             if (runCatching { it.getTimestamp(stamp) }.getOrDefault(false)) {
-                val pair = longArrayOf(stamp.framePosition, stamp.nanoTime)
-                if (playbackFirst == null) playbackFirst = pair
-                playbackLast = pair
+                // Playback timestamps come on the clock that stops in deep sleep; move them to boot time.
+                val toBootTime = SystemClock.elapsedRealtimeNanos() - System.nanoTime()
+                playbackTiming.add(longArrayOf(stamp.framePosition, stamp.nanoTime + toBootTime))
             }
         }
+        sampleVolume()
     }
 
-    private fun rate(first: LongArray?, last: LongArray?): Double? {
-        if (first == null || last == null) return null
+    private fun sampleVolume() {
+        val v = runCatching { audioManager.getStreamVolume(AudioManager.STREAM_MUSIC) }.getOrNull() ?: return
+        volumeMin = minOf(volumeMin ?: v, v)
+        volumeMax = maxOf(volumeMax ?: v, v)
+    }
+
+    private fun rate(pairs: List<LongArray>): Double? {
+        val first = pairs.firstOrNull() ?: return null
+        val last = pairs.last()
         val seconds = (last[1] - first[1]) / 1e9
         return if (seconds < 1.0) null else (last[0] - first[0]) / seconds
     }
@@ -406,6 +420,8 @@ class AndroidAudioEngine(context: Context) : AudioEngine {
     }
 
     private companion object {
+        /** One microphone, one engine: a second start is refused, not queued. */
+        val busy = AtomicBoolean(false)
         const val CAPTURE_BUFFER_PERIODS = 8
         const val STREAM_BUFFER_PERIODS = 4
         const val POOL_BLOCKS = 32

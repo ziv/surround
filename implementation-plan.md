@@ -1,6 +1,6 @@
 # Implementation Plan: Measurement Infrastructure and Band Probe
 
-Dec 8, 2026 · Ziv · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+Dec 9, 2026 · Ziv · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
 
 This plan turns software work items 1–6 of the [research plan](research-plan.md) into six milestones, each with a check that proves it works. Together they deliver Gate G0 and every tool that Phase 1 needs. The detector, the floor tracker, the haptics and the aid itself (work items 7–11) are planned after Gate G1, because the chosen band and signal decide their design.
 
@@ -85,7 +85,7 @@ The engine's job is to play exactly the samples it was given, capture exactly wh
 - **Level.** The media volume is set to a fixed index by the app, and the level is varied through the sample amplitude in dBFS. Both are stored.
 - **Capture thread.** One dedicated thread at audio priority reads fixed blocks into preallocated buffers and allocates nothing while recording.
 - **Integrity.** Five measures are kept: playback underruns reported by the system, clipped input samples, blocks dropped because processing was slow, blocks the system silenced, and shifts of the direct path. The direct arrival must sit at the same sample index in every ping period, so a single lost or inserted sample in either direction shows as a shift. A recording with any shift, dropped block or silenced block is marked void.
-- **Clock.** Audio frame positions are tied to the boot-time clock through the system's audio timestamps, and motion samples carry timestamps on the same clock (verify in M3 with a tap that both the microphone and the accelerometer register).
+- **Clock.** Audio frame positions are tied to the boot-time clock through the system's audio timestamps, and motion samples carry timestamps on the same clock (verified in M3 with a vibration pulse that both the microphone and the accelerometer register).
 
 ### Processing core
 
@@ -106,23 +106,33 @@ A recording is a folder named by its start time and experiment, for example `202
 
 | File | Content |
 | --- | --- |
-| `rx.wav` | Raw microphone samples for the whole recording, at the granted rate, encoding and channel count |
-| `tx.wav` | The exact samples given to the loudspeaker: one loop for a looped signal, the whole buffer for a one-shot signal |
-| `motion.csv` | One row per sensor event: boot-time timestamp in nanoseconds, sensor name, values. Accelerometer, gyroscope and game rotation vector at the highest rate the phone gives |
+| `rx.wav` | Raw microphone samples for the whole recording: one channel, at the granted rate and encoding (float or 16-bit) |
+| `tx.wav` | The exact samples given to the loudspeaker, in stereo: one loop for a looped signal, the whole buffer for a one-shot signal |
+| `motion.csv` | One row per sensor event: boot-time timestamp in nanoseconds, sensor name, values. Accelerometer, gyroscope and game rotation vector at the highest rate the phone gives. The header is `t_ns,sensor,x,y,z,w` |
 | `meta.json` | Everything else, described below |
 
-`meta.json` carries a schema version and these groups:
+`meta.json` carries a schema version, the recording's name, its start time and length, and these groups:
 
-- **Experiment.** Experiment ID, site, target, true distance and how it was measured, tilt, grip, temperature, development or held-out set, free-text note.
+- **Experiment.** Experiment ID, site, target, true distance and how it was measured, tilt, grip, temperature, development or held-out set, whether the recording is marked as walking or outdoor, free-text note.
 - **Signal.** Kind, band, duration, window, period in samples, amplitude, number of repeats.
 - **Output.** Requested and granted sample rate, device, channel, playback mode, media volume index.
 - **Input.** Audio source, requested and granted rate, encoding, channel layout, the active microphones as the phone reports them, and the state of the three platform effects.
-- **Device and app.** Maker, model, Android version, app version and git commit.
-- **Integrity.** Frames recorded and expected, underruns, direct-path shifts, clipped samples, input peak, and the void flag.
-- **Timing.** Pairs of audio frame position and boot-time clock, taken during the recording.
-- **Privacy filter.** Whether the 6 kHz high-pass was applied before storage. The recorder applies it to every recording marked as walking or outdoor, as the research plan requires.
+- **Device and app.** Maker, model, Android version, app version and git commit. A commit marked `-dirty` means the app was built with uncommitted changes.
+- **Integrity.** Frames recorded and captured, the number of warm-up frames, ping periods and profiles, direct-path shifts and drift, direct-path level and its range, input peak, clipped samples, dropped blocks, silenced blocks, underruns, the media volume at the start and its range, the void flag with its reasons, and warnings.
+- **Timing.** Pairs of audio frame position and boot-time clock for capture and for playback, about one pair a second, and the boot-time clock of scripted events such as the vibration pulse of the clock check.
+- **Privacy filter.** Whether the 6 kHz high-pass was applied before storage, and its cutoff and length. The recorder applies it to every recording marked as walking or outdoor, as the research plan requires.
+- **Motion.** Per sensor: the part's name, the number of events, the measured rate and the largest gap; and how long events took to arrive.
 
-Ground truth is entered in the metadata form before the recording starts, and the form cannot be edited after the first ping.
+Four rules complete the format:
+
+- **Ground truth first.** Ground truth is entered in the metadata form before the recording starts, and the form cannot be edited after the first ping.
+- **Void.** A recording is void, and no analysis may use it, if any of these happened: the microphone delivered no audio; capture or writing failed; the direct path shifted, or drifted by 1.5 samples or more; a block was dropped or silenced; playback underran; the media volume changed; the granted sample rate differs from the requested one; or the file holds fewer frames than were captured. Clipped samples and an early stop are stored as warnings.
+- **Warm-up.** The first 12 ping periods are stored like the rest. The integrity group gives their length in frames, and analyses skip them.
+- **Unfinished recordings.** While a recording is being written its folder name ends in `.partial`. The suffix goes when `meta.json` is complete, so a folder without the suffix is whole.
+
+The privacy filter is a linear-phase high-pass of 255 coefficients with a Kaiser window. It removes everything below 5.5 kHz by at least 78 dB and changes nothing above 6.5 kHz. Its delay is removed before storage, so a sample keeps its position and echo ranges are unaffected.
+
+On the phone the recordings are in the app's own folder on shared storage, `/sdcard/Android/data/com.zivperry.surround/files/recordings/`. On the computer they are in `data/recordings/`.
 
 ## Milestones
 
@@ -183,7 +193,7 @@ Decisions closed:
 
 Carried to later milestones:
 
-- **M3.** The recorder stores the media volume at the start and at the end, and marks a recording void if it changed. It discards the first second. It keeps the screen on. A foreground service of the microphone type is needed before any session in which the screen may turn off.
+- **M3.** The recorder stores the media volume at the start and at the end, and marks a recording void if it changed. It marks the first second as warm-up. It keeps the screen on. A foreground service of the microphone type is needed before any session in which the screen may turn off.
 - **M5.** Normal and low-latency playback differ by 4 dB, so one of the two paths processes the signal; E1.1 compares their responses, and normal playback stays the default until then. The phone names one active microphone without a position, and none for the camcorder source, so E1.0 must identify the microphones by experiment. Whether the gain of the four processed sources varies with level is part of E1.4.
 - **Manual checks still open.** Cover each loudspeaker in turn; play sound from another app during a run.
 
@@ -199,7 +209,69 @@ Optional extras are `channel` (left, right, both), `source` (unprocessed, voice,
 
 - Signal form (kind, band, duration, period, amplitude, loudspeaker, source, rate), metadata form with ground truth, motion capture, the recording writer, a list of recordings, share as zip.
 - `surround pull` copies new recordings to `data/recordings/` and verifies sizes; `surround inspect` prints the metadata, the integrity counters and a per-period table of the direct-path index.
-- **Checks.** A 60-second recording reaches the computer intact and is not void. The tap test shows the offset between the audio clock and the sensor clock. A walking-mode recording contains no energy below 6 kHz.
+- **Checks.** A 60-second recording reaches the computer intact and is not void. The tap test shows the offset between the audio clock and the sensor clock. The privacy filter leaves no energy below 5.5 kHz in a recording marked as walking or outdoor.
+
+#### Outcome
+
+Milestone M3 was built and checked on 9 December 2026: first on the computer and the emulator, then on the Samsung Galaxy S21 (SM-G991B, Android 15), at rest and connected by USB, with the media volume at index 10 of 15. Every recording on the phone was started from the computer. All three checks pass.
+
+| Check | Result |
+| --- | --- |
+| Tests of the core on the computer | Pass, 45 tests. The new ones cover the WAV files (float and 16-bit, and a file that was never closed), the metadata, the privacy filter, the integrity tracker, a whole recording folder written and inspected, and the clock check on a synthetic tap |
+| Privacy filter, computed response | At least 78 dB down from 0 to 5.5 kHz; within 0.01 dB of unity from 6.5 kHz up. A 12 kHz tone comes out at the same sample positions it went in |
+| Lost samples, synthetic | Five samples cut out of a synthetic recording give exactly one shift, in the period where they were cut |
+| Scripted recording on the emulator | The four files are written, the folder loses its `.partial` suffix, and the recording is correctly void: the emulator has no acoustic path |
+| `pull` from the emulator | The recording arrives with every file at the size it has on the device. A second `pull` copies nothing. `adb` can read the app's folder on the emulator, which runs Android 17 |
+| `inspect` on the pulled recording | Prints the metadata and both sets of integrity measures. The frame counts agree with the files |
+| Privacy filter on the emulator | The emulator's microphone noise is almost all below 5.5 kHz. In a recording marked as walking or outdoor, the stored file holds 90 dB less power below 5.5 kHz than in total, and as many frames as were captured |
+| Record and stop by hand, share as zip | Work on the emulator. A recording stopped early carries the warning that it is shorter than planned |
+| 60-second recording on the Galaxy S21 | Good, not void: 2 883 584 frames, 702 profiles, no shift, no dropped or silenced block, no underrun, no clipped sample, volume unchanged. The direct path stays at sample 3187 and drifts by 0.33 sample at most |
+| `pull` from the Galaxy S21 | The recording arrives whole: 15.9 MB in four files, every size equal to the phone's. `adb` reads the app's folder on Android 15 directly |
+| `inspect` on that recording | Ends with status 0. The measures counted again from `rx.wav` equal the phone's: 0 shifts, the same drift, the same direct-path level of −35.69 dB |
+| Direct-path level within the minute | Falls slowly, from −35.26 dB after two seconds to −35.69 dB at the end. A level measurement must therefore say when in the recording it was taken |
+| Audio timestamps | 60 pairs for capture and 60 for playback. Capture and playback both measure 48 000.0 Hz, and no capture pair lies more than 0.06 ms from a constant rate |
+| Motion sensors | Accelerometer and gyroscope (LSM6DSO) at 500 Hz, largest gap 4.5 ms. Game rotation vector at 100 Hz, largest gap 12.5 ms. Events reach the app 0.8 to 41 ms after their own timestamp. Motion starts 0.27 s before the first audio frame and ends 0.16 s after the last |
+| Clock check on the Galaxy S21, eight recordings | The accelerometer registers the vibration pulse 4.8 ms after the microphone on average, between 1.5 and 8.9 ms. The pulse stands 15 to 17 dB above the background in the microphone signal and 42 to 44 dB in the accelerometer, with the chirp playing or without it. The microphone registers the pulse 16 to 48 ms after the command |
+| Privacy filter on the Galaxy S21, 20 seconds | The phone lay still; the recording was only marked as walking or outdoor, which switches the filter on. Good, not void. Below 5.5 kHz the stored file holds 129 dB less power than in total; the 60-second recording without the filter holds 20 dB less. The direct path keeps its level, −36.17 dB, and the measures counted from the filtered file agree with those the phone counted before the filter: no shift, and the same drift to 0.001 sample |
+
+Decisions taken while building:
+
+- **One channel.** The recorder stores one microphone channel. Two-microphone capture waits for E1.0, which finds out which microphones the phone has.
+- **Clock check by vibration.** The clock check uses one 60 ms pulse of the phone's own vibration motor, three seconds into a recording, in place of a tap by hand. The pulse is repeatable, needs no hand on the phone, and its command time is stored. A tap by hand is analysed by the same command.
+- **The app and the tool count separately.** The phone counts the integrity measures while it records, on the samples before the privacy filter. `inspect` counts them again from the stored file and reports any difference.
+- **One user of the microphone.** The diagnostic and the recorder cannot run at the same time; the second one to start is refused.
+- **No JSON library.** The core reads and writes `meta.json` with its own small reader and writer, so `:core` still depends on the Kotlin standard library only.
+- **Nothing is overwritten.** `pull` copies a recording under a temporary name, compares every file's size with the phone's, and only then gives the folder its name. A recording that is already on the computer is never replaced; if it differs from the phone's copy, `pull` says so and stops there.
+
+What the checks leave open:
+
+- **Clock offset.** Audio and motion share the boot-time clock. The 5 ms by which the accelerometer trails the microphone is about two of its samples and is not corrected. The check finds the start of the pulse to about 2 ms in each signal, so the spread of ±4 ms is partly its own.
+- **Privacy filter with speech and in motion.** The filter was checked with the phone at rest, where room noise was the only sound below 5.5 kHz. Speech next to the phone and a recording made while walking have not been tried.
+- **Foreground service.** It is still to be built before a session with the screen off. Until then the app keeps the screen on while it records.
+- **Do Not Disturb.** It was off during these checks. The recordings for the paper need it on.
+- **Uncommitted build.** The check recordings carry a commit marked `-dirty`, because the app was built before M3 was committed. They prove the pipeline and are not data for the paper.
+
+A scripted recording needs no touch on the phone. Its result is one line in the log, tagged `Surround` and starting with `rec done`:
+
+```bash
+adb shell am start -S -n com.zivperry.surround/.MainActivity --es run record --ei seconds 60 --es experiment M3
+```
+
+It takes the extras of the diagnostic run, and `experiment`, `note`, `target`, `distance` (true distance in metres), `walking` (true applies the privacy filter), `signal` (chirp or silence) and `vibrateAtMs` (the vibration pulse of the clock check).
+
+The command-line tool is built once and then run from its folder:
+
+```bash
+cd android
+./gradlew :cli:installDist
+cli/build/install/surround/bin/surround pull
+cli/build/install/surround/bin/surround inspect latest
+cli/build/install/surround/bin/surround tap latest
+```
+
+- **`pull`** copies the recordings that are not yet on the computer and prints one line for each, with its verdict.
+- **`inspect`** takes a folder, a name, a part of a name, or `latest`. It ends with status 0 only for a recording that is sound and not void.
+- **`tap`** prints when the microphone and the accelerometer registered the same event, and the time between the two.
 
 ### M4: Offline toolbox and Gate G0
 
@@ -235,15 +307,15 @@ These assumptions were reasonable but untested on the Galaxy S21 when the plan w
 | The unprocessed source and float capture are granted | M2 | Voice-recognition source and 16-bit capture, recorded as such | Holds: both are granted |
 | Left and right channels map to fixed loudspeakers in portrait | M2 | Store the mapping per orientation, or play on both | Holds by level: right is the bottom loudspeaker. The covering test is still open |
 | System sound effects such as Dolby Atmos do not alter the signal when switched off in Settings | M2, E1.4 | Document the required settings; compare on and off | Open. The effects were off in every run; normal and low-latency playback differ by 4 dB, which E1.1 examines |
-| Audio and sensor timestamps share one clock | M3 | Estimate the offset per recording from the tap at its start | Not yet checked |
-| `adb` can read the app's files folder on Android 15 | M3 | Pull through `run-as`, or use the zip export | Not yet checked |
+| Audio and sensor timestamps share one clock | M3 | Estimate the offset per recording from the tap at its start | Holds: the accelerometer trails the microphone by 4.8 ms on average, 1.5 to 8.9 ms, over eight vibration pulses |
+| `adb` can read the app's files folder on Android 15 | M3 | Pull through `run-as`, or use the zip export | Holds: `pull` copied ten recordings without it |
 | The core gives bit-identical results on the phone and the computer | M4 | Accept the stated tolerances and report them | Holds: the self-test digest is equal on the computer, the emulator and the phone (checked in M1) |
 
 ## Environment
 
 The computer needs nothing beyond what Android Studio installed, and the phone needs three settings.
 
-- **Java.** No system Java is installed. Command-line builds use Android Studio's bundled runtime: `export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`. The command-line tool runs through Gradle, so it needs no separate install.
+- **Java.** No system Java is installed. Command-line builds use Android Studio's bundled runtime: `export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"`. The command-line tool is built by Gradle and needs the same variable when it runs.
 - **adb.** It is at `~/Library/Android/sdk/platform-tools/adb` and is not on the `PATH`. The command-line tool finds it through `android/local.properties`.
 - **Phone.** Developer options and USB debugging on; Dolby Atmos, the equaliser and Adapt Sound off; Do Not Disturb on during recordings. The screen must stay on while audio runs, which the app arranges itself.
 - **Not needed yet.** The NDK and the Rust Android targets are installed only if the Rust decision is taken.

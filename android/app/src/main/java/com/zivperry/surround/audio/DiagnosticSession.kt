@@ -9,6 +9,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import com.zivperry.surround.core.EchoProfiler
+import com.zivperry.surround.core.IntegrityTracker
 import com.zivperry.surround.core.PrototypeRange
 import com.zivperry.surround.core.SignalSpec
 import com.zivperry.surround.core.Signals
@@ -20,13 +21,8 @@ import java.util.Locale
 private const val TAG = "Surround"
 private const val TRACE_EVERY_PROFILES = 12
 
-/**
- * Profiles left out of the level and drift statistics: the loudspeaker amplifier takes a moment to
- * reach its level, and the first arrivals are up to 2 dB low and half a sample off on the Galaxy S21.
- * Shifts are counted from the first profile regardless.
- */
-private const val WARMUP_PROFILES = 12
-private const val DRIFT_LIMIT_SAMPLES = 1.5
+private const val WARMUP_PROFILES = IntegrityTracker.WARMUP_PROFILES
+private const val DRIFT_LIMIT_SAMPLES = IntegrityTracker.DRIFT_LIMIT_SAMPLES
 private const val WATCHDOG_EXTRA_S = 3
 
 /** One diagnostic run: which signal, through which path, and for how long. */

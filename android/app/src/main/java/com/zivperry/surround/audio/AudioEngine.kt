@@ -41,7 +41,17 @@ class AudioRequest(
     val playback: PlaybackMode = PlaybackMode.STATIC_LOOP,
     val lowLatency: Boolean = false,
     val mediaVolumeIndex: Int? = null,
-)
+) {
+    /** The mono period as interleaved stereo, with the signal on the requested channel only. */
+    fun stereo(): FloatArray {
+        val out = FloatArray(period.size * 2)
+        for (i in period.indices) {
+            if (channel != OutputChannel.RIGHT) out[2 * i] = period[i]
+            if (channel != OutputChannel.LEFT) out[2 * i + 1] = period[i]
+        }
+        return out
+    }
+}
 
 /** What the phone actually gave. Android may substitute silently, so this is read back, not assumed. */
 class AudioGrant(
@@ -92,6 +102,8 @@ class AudioGrant(
  * @param silentBlocks blocks of exact zeros. Android delivers these in place of the microphone a few
  * seconds after the screen turns off or the app leaves the foreground; the stream itself keeps running.
  * @param captureRateHz capture rate measured from the system's audio timestamps, if it gave any.
+ * @param volumeStart media volume index when audio started; [volumeMin] and [volumeMax] are the
+ * extremes seen while it ran. They differ when somebody pressed a volume key.
  */
 class EngineStats(
     val framesCaptured: Long,
@@ -103,7 +115,16 @@ class EngineStats(
     val captureRateHz: Double?,
     val playbackRateHz: Double?,
     val readError: Int?,
+    val volumeStart: Int? = null,
+    val volumeMin: Int? = null,
+    val volumeMax: Int? = null,
 )
+
+/**
+ * Pairs of frame position and boot-time clock in nanoseconds, about one a second, for each stream.
+ * They tie audio frames to the clock that the motion sensors use.
+ */
+class EngineTiming(val capture: List<LongArray>, val playback: List<LongArray>)
 
 /**
  * Plays exactly the samples it was given, captures exactly what the microphone produced, and
@@ -124,6 +145,9 @@ interface AudioEngine {
 
     /** Counters so far, while running. */
     fun stats(): EngineStats
+
+    /** The timestamp pairs gathered so far; they stay readable after [stop]. */
+    fun timing(): EngineTiming
 
     /** Stops both directions, releases the devices and returns the final counters. */
     fun stop(): EngineStats

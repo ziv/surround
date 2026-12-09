@@ -1,3 +1,7 @@
 /.idea/
 /prechecks/.certs/cert.pem
 /prechecks/.certs/key.pem
+
+# Recordings and reports from the research app; the regression manifest in data/ stays in git.
+/data/recordings/
+/data/reports/
