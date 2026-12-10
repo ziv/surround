@@ -33,13 +33,14 @@ This is joint research by Ziv Perry and Claude, an AI model made by Anthropic.
 
 ## Documents
 
-The three documents in this repository are the source for the research. Change them here.
+The documents in this repository are the source for the research. Change them here.
 
 | File | Content |
 | --- | --- |
 | [research-proposal.md](research-proposal.md) | Motivation, related work, preliminary results, research questions, approach, safety and ethics, references |
 | [research-plan.md](research-plan.md) | Phases, experiments and decision gates, equipment, test sites, metrics, risks, software work items, paper outline |
 | [implementation-plan.md](implementation-plan.md) | Software design decisions, module layout, recording format, and milestones M1–M6 up to Gate G0 and the band probe |
+| [test-rig.md](test-rig.md) | Design of the test rig, not built yet: a motorised trolley that carries the phone on a moving arm, reads its distance from a printed scale on the floor and is run from the computer, so that series of experiments repeat without a person |
 
 ![Research roadmap: six phases and four decision gates](figures/research-roadmap.svg)
 
@@ -52,6 +53,7 @@ LICENSE-CC-BY-SA-4.0  CC BY-SA 4.0, for the research
 research-proposal.md
 research-plan.md
 implementation-plan.md
+test-rig.md
 figures/              diagrams used by the documents
 android/              the research software
   app/                Android app

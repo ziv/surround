@@ -1,0 +1,55 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns='http://www.w3.org/2000/svg' width='760' height='452' font-family='Helvetica, Arial, sans-serif' viewBox='0 0 760 452' role='img' aria-label='The test rig, seen from the side' font-size='13'>
+<rect width='760' height='452' fill='#ffffff'/>
+<text x='24' y='34' font-size='15' font-weight='600' fill='#16181d'>The test rig, seen from the side</text>
+<rect x='706' y='70' width='16' height='322' fill='#e9edf2' stroke='#5b6470' stroke-width='1.5'/>
+<path d='M24 392H736' fill='none' stroke='#5b6470' stroke-width='2'/>
+<text x='700' y='64' text-anchor='end' font-size='11.5' fill='#525a66' >wall</text>
+<path d='M40 388H706' fill='none' stroke='#16181d' stroke-width='4' stroke-dasharray='5 5'/>
+<rect x='86' y='354' width='160' height='10' fill='#e9edf2' stroke='#5b6470' stroke-width='1.5'/>
+<rect x='130' y='334' width='60' height='20' fill='#ffffff' stroke='#5b6470' stroke-width='1.5'/>
+<path d='M236 280L190 354' fill='none' stroke='#5b6470' stroke-width='3'/>
+<rect x='231' y='112' width='10' height='242' fill='#e9edf2' stroke='#5b6470' stroke-width='1.5'/>
+<circle cx='106' cy='379' r='13' fill='#ffffff' stroke='#5b6470' stroke-width='2'/>
+<rect x='99' y='372' width='14' height='14' rx='2' fill='#0072B2'/>
+<circle cx='226' cy='379' r='13' fill='#ffffff' stroke='#5b6470' stroke-width='2'/>
+<circle cx='226' cy='379' r='2.5' fill='#5b6470'/>
+<rect x='79' y='355' width='7' height='8' fill='#D55E00'/>
+<path d='M246 359H381' fill='none' stroke='#5b6470' stroke-width='2'/>
+<rect x='381' y='354' width='6' height='10' fill='#D55E00'/>
+<rect x='240' y='364' width='7' height='20' fill='#D55E00'/>
+<path d='M160 119H350' fill='none' stroke='#5b6470' stroke-width='5'/>
+<rect x='148' y='109' width='20' height='20' fill='#5b6470'/>
+<circle cx='236' cy='119' r='5' fill='#ffffff' stroke='#16181d' stroke-width='2'/>
+<rect x='215' y='150' width='15' height='24' rx='2' fill='#0072B2'/>
+<path d='M219 150L212 122' fill='none' stroke='#0072B2' stroke-width='1.5'/>
+<rect x='322' y='105' width='9' height='9' fill='#009E73'/>
+<rect x='338.5' y='127' width='39' height='8' rx='2.5' fill='#16181d' transform='rotate(45 358 131)'/>
+<path d='M383 116V152M379 121L383 115L387 121M379 147L383 153L387 147' fill='none' stroke='#0072B2' stroke-width='1.5'/>
+<text x='394' y='124' text-anchor='start' font-size='11.5' fill='#525a66' >phone at 45°, loudspeaker end forward and down</text>
+<text x='394' y='140' text-anchor='start' font-size='11.5' fill='#525a66' >the arm moves it up and down, about ±2 cm,</text>
+<text x='394' y='156' text-anchor='start' font-size='11.5' fill='#525a66' >and side to side, about ±2.5 cm, in step with the wheels</text>
+<rect x='394' y='164' width='8' height='8' fill='#009E73'/>
+<text x='407' y='172' text-anchor='start' font-size='11.5' fill='#525a66' >printed marker that the side camera follows</text>
+<path d='M236 96V104M358 96V104M236 100H358' fill='none' stroke='#5b6470' stroke-width='1.25'/>
+<text x='297' y='91' text-anchor='middle' font-size='11.5' fill='#525a66' >reach, about 0.45 m</text>
+<path d='M372 86V98M706 86V98M372 92H706' fill='none' stroke='#5b6470' stroke-width='1.25'/>
+<path d='M372 100V142' fill='none' stroke='#b8bec6' stroke-width='1.25' stroke-dasharray='4 3'/>
+<text x='539' y='83' text-anchor='middle' font-size='11.5' fill='#525a66' >distance to the wall, read from the scale on the floor</text>
+<text x='158' y='101' text-anchor='middle' font-size='11.5' fill='#525a66' >counterweight</text>
+<text x='250' y='184' text-anchor='start' font-size='11.5' fill='#525a66' >pivot with two axes,</text>
+<text x='250' y='199' text-anchor='start' font-size='11.5' fill='#525a66' >at hand height, about 1.0 m</text>
+<text x='207' y='166' text-anchor='end' font-size='11.5' fill='#525a66' >two servos with wire pushrods</text>
+<path d='M246 180L240 124' fill='none' stroke='#b8bec6' stroke-width='1'/>
+<text x='250' y='250' text-anchor='start' font-size='11.5' fill='#525a66' >mast, a wooden rod</text>
+<text x='184' y='327' text-anchor='end' font-size='11.5' fill='#525a66' >ESP32, motor drivers, power</text>
+<text x='24' y='349' text-anchor='start' font-size='11.5' fill='#525a66' >home switch</text>
+<text x='256' y='380' text-anchor='start' font-size='11.5' fill='#525a66' >scale reader: three infrared sensors</text>
+<text x='228' y='412' text-anchor='start' font-size='11.5' fill='#525a66' >free wheels</text>
+<text x='394' y='350' text-anchor='start' font-size='11.5' fill='#525a66' >feeler rod with a switch: it reaches the wall</text>
+<text x='394' y='365' text-anchor='start' font-size='11.5' fill='#525a66' >before the phone does, and stops the motors</text>
+<text x='24' y='412' text-anchor='start' font-size='11.5' fill='#525a66' >stepper motor on each rear wheel</text>
+<text x='436' y='412' text-anchor='start' font-size='11.5' fill='#525a66' >printed scale taped to the floor, its zero at the wall</text>
+<path d='M86 432H246M92 428L86 432L92 436M240 428L246 432L240 436' fill='none' stroke='#0072B2' stroke-width='1.5'/>
+<text x='256' y='436' text-anchor='start' font-size='11.5' fill='#525a66' >drives straight forward and back, 0.1 to 1.2 m/s</text>
+</svg>

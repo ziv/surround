@@ -1,0 +1,56 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<svg xmlns='http://www.w3.org/2000/svg' width='760' height='416' font-family='Helvetica, Arial, sans-serif' viewBox='0 0 760 416' role='img' aria-label='The whole setup, seen from above' font-size='13'>
+<rect width='760' height='416' fill='#ffffff'/>
+<text x='24' y='34' font-size='15' font-weight='600' fill='#16181d'>The whole setup, seen from above</text>
+<rect x='650' y='70' width='14' height='250' rx='0' fill='#e9edf2' stroke='#5b6470' stroke-width='1.5'/>
+<text x='664' y='62' text-anchor='end' font-size='11.5' fill='#525a66'>wall</text>
+<rect x='132' y='169' width='518' height='15' rx='0' fill='#ffffff' stroke='#b8bec6' stroke-width='1'/>
+<path d='M134 174H650' fill='none' stroke='#16181d' stroke-width='5' stroke-dasharray='3 3'/>
+<path d='M134 180.5H650' fill='none' stroke='#16181d' stroke-width='3' stroke-dasharray='8 22'/>
+<text x='454' y='160' text-anchor='start' font-size='11.5' fill='#525a66'>floor scale, its zero at the wall</text>
+<rect x='118' y='166' width='10' height='68' rx='0' fill='#e9edf2' stroke='#5b6470' stroke-width='1.5'/>
+<text x='84' y='156' text-anchor='start' font-size='11.5' fill='#525a66'>home stop</text>
+<path d='M430 366L146 240M430 366L648 240' fill='none' stroke='#b8bec6' stroke-width='1' stroke-dasharray='4 3'/>
+<rect x='40' y='270' width='44' height='22' rx='0' fill='#ffffff' stroke='#5b6470' stroke-width='1.5'/>
+<path d='M84 281C150 281 200 232 270 224' fill='none' stroke='#5b6470' stroke-width='1.5'/>
+<text x='40' y='308' text-anchor='start' font-size='11.5' fill='#525a66'>power supply and its cable</text>
+<path d='M270 166H360V234H270Z' fill='none' stroke='#5b6470' stroke-width='5'/>
+<rect x='274' y='155' width='20' height='8' rx='2' fill='#0072B2'/>
+<rect x='334' y='155' width='20' height='8' rx='2' fill='#5b6470'/>
+<rect x='274' y='237' width='20' height='8' rx='2' fill='#0072B2'/>
+<rect x='334' y='237' width='20' height='8' rx='2' fill='#5b6470'/>
+<rect x='276' y='209' width='36' height='20' rx='0' fill='#ffffff' stroke='#5b6470' stroke-width='1.5'/>
+<text x='294' y='223' text-anchor='middle' font-size='10' fill='#525a66'>ESP32</text>
+<rect x='261' y='196' width='7' height='9' rx='0' fill='#D55E00'/>
+<circle cx='346' cy='177' r='4.5' fill='#D55E00' stroke='#ffffff' stroke-width='1.5'/>
+<path d='M360 222H440' fill='none' stroke='#5b6470' stroke-width='2'/>
+<rect x='440' y='218' width='6' height='9' rx='0' fill='#D55E00'/>
+<path d='M310 200H423' fill='none' stroke='#5b6470' stroke-width='4'/>
+<rect x='302' y='193' width='12' height='14' rx='0' fill='#5b6470'/>
+<rect x='350' y='195' width='10' height='10' rx='0' fill='#e9edf2' stroke='#5b6470' stroke-width='1.5'/>
+<rect x='416' y='194' width='16' height='12' rx='2' fill='#16181d'/>
+<rect x='404' y='203' width='9' height='6' rx='0' fill='#009E73'/>
+<path d='M444 184V216M440 189L444 183L448 189M440 211L444 217L448 211' fill='none' stroke='#0072B2' stroke-width='1.5'/>
+<text x='454' y='198' text-anchor='start' font-size='11.5' fill='#525a66'>the arm swings the phone</text>
+<text x='454' y='213' text-anchor='start' font-size='11.5' fill='#525a66'>side to side and up and down</text>
+<text x='454' y='236' text-anchor='start' font-size='11.5' fill='#525a66'>feeler with a switch</text>
+<path d='M262 254H368M268 250L262 254L268 258M362 250L368 254L362 258' fill='none' stroke='#0072B2' stroke-width='1.5'/>
+<text x='378' y='258' text-anchor='start' font-size='11.5' fill='#525a66'>drives forward and back, up to 3 m</text>
+<rect x='300' y='56' width='64' height='40' rx='3' fill='#ffffff' stroke='#5b6470' stroke-width='1.5'/>
+<path d='M292 100H372' fill='none' stroke='#5b6470' stroke-width='2'/>
+<text x='384' y='70' text-anchor='start' font-size='11.5' fill='#525a66'>computer: runs the series,</text>
+<text x='384' y='85' text-anchor='start' font-size='11.5' fill='#525a66'>pulls and analyses the recordings</text>
+<path d='M312 102L284 208M350 102L422 192' fill='none' stroke='#525a66' stroke-width='1.25' stroke-dasharray='2 4'/>
+<text x='290' y='140' text-anchor='end' font-size='11.5' fill='#525a66'>Wi-Fi</text>
+<text x='388' y='134' text-anchor='start' font-size='11.5' fill='#525a66'>Wi-Fi</text>
+<rect x='418' y='372' width='24' height='16' rx='2' fill='#5b6470'/>
+<rect x='426' y='366' width='8' height='6' rx='0' fill='#5b6470'/>
+<text x='452' y='380' text-anchor='start' font-size='11.5' fill='#525a66'>camera on a stand: a webcam or an old phone,</text>
+<text x='452' y='395' text-anchor='start' font-size='11.5' fill='#525a66'>connected to the computer; it follows the marker</text>
+<rect x='40' y='348' width='9' height='9' rx='0' fill='#0072B2'/>
+<text x='56' y='357' text-anchor='start' font-size='11.5' fill='#525a66'>motors</text>
+<rect x='40' y='366' width='9' height='9' rx='0' fill='#D55E00'/>
+<text x='56' y='375' text-anchor='start' font-size='11.5' fill='#525a66'>switches and the scale reader</text>
+<rect x='40' y='384' width='9' height='9' rx='0' fill='#009E73'/>
+<text x='56' y='393' text-anchor='start' font-size='11.5' fill='#525a66'>marker for the camera</text>
+</svg>
